@@ -179,13 +179,13 @@ model: 'Qwen/Qwen3.5-122B-A10B',
 
 ### `~/gbrain/.env`
 ```bash
-DATABASE_URL=postgresql://app_user:AppUser_SecurePw2026!@localhost:55433/app_db
+DATABASE_URL=postgresql://app_user:${GBRAIN_DB_PASSWORD}@localhost:55433/app_db
 SILICONFLOW_API_KEY=sk-...   # 从 ~/.hermes/config.yaml 读取
 ```
 
 ### `~/.gbrain/config.json`
 ```json
-{"engine": "postgres", "database_url": "postgresql://app_user:AppUser_SecurePw2026!@localhost:55433/app_db"}
+{"engine": "postgres", "database_url": "postgresql://app_user:${GBRAIN_DB_PASSWORD}@localhost:55433/app_db"}
 ```
 
 ---

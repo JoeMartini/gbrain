@@ -138,7 +138,7 @@ docker exec -it gbrain-pgvector psql -U app_user -d app_db
 | Port | 55433 |
 | Database | app_db |
 | User | app_user |
-| Password | `AppUser_SecurePw2026!` |
+| Password | `${GBRAIN_DB_PASSWORD}` |
 
 ---
 
