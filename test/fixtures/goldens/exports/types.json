@@ -223,6 +223,7 @@
           "hasDrainableProjectionJob: (opts?: { media?: boolean; }) => Promise<boolean>",
           "hasExtractedEvents: (sourceId: string, pageId: number) => Promise<boolean>",
           "hasLabelledOnlyMember: () => Promise<boolean>",
+          "hasNonOwnerAccessHolder: (ownerMemberId: string) => Promise<boolean>",
           "hasNotifierCoverage: () => Promise<boolean>",
           "hasPersistenceTable: (table: PersistenceTable) => Promise<boolean>",
           "hasSupersedeEdges: () => Promise<boolean>",
@@ -305,6 +306,7 @@
           "listGuestSourceIds: (sourceIds: readonly string[]) => Promise<string[]>",
           "listHeldFenceCells: (keys: readonly HeldFenceCellKey[]) => Promise<HeldFenceCellRow[]>",
           "listIdentityDecisions: () => Promise<IdentityDecisionsRead>",
+          "listKnownNames: (opts: KnownNamesStatementOpts) => Promise<KnownNamesRow[]>",
           "listLinkSources: (opts?: { sourceId?: string; sourceIds?: string[]; }) => Promise<{ link_source: string | null; count: number; }[]>",
           "listLiveChunksByIds: (ids: number[], policy: PageReadPolicy, floor: TrustTier | undefined) => Promise<LiveChunkRow[]>",
           "listLiveTakesByIds: (ids: number[], policy: PageReadPolicy, floor: TrustTier | undefined) => Promise<LiveTakeRow[]>",
@@ -1642,6 +1644,7 @@
           "hasDrainableProjectionJob: (opts?: { media?: boolean; }) => Promise<boolean>",
           "hasExtractedEvents: (sourceId: string, pageId: number) => Promise<boolean>",
           "hasLabelledOnlyMember: () => Promise<boolean>",
+          "hasNonOwnerAccessHolder: (ownerMemberId: string) => Promise<boolean>",
           "hasNotifierCoverage: () => Promise<boolean>",
           "hasPersistenceTable: (table: PersistenceTable) => Promise<boolean>",
           "hasSupersedeEdges: () => Promise<boolean>",
@@ -1724,6 +1727,7 @@
           "listGuestSourceIds: (sourceIds: readonly string[]) => Promise<string[]>",
           "listHeldFenceCells: (keys: readonly HeldFenceCellKey[]) => Promise<HeldFenceCellRow[]>",
           "listIdentityDecisions: () => Promise<IdentityDecisionsRead>",
+          "listKnownNames: (opts: KnownNamesStatementOpts) => Promise<KnownNamesRow[]>",
           "listLinkSources: (opts?: { sourceId?: string; sourceIds?: string[]; }) => Promise<{ link_source: string | null; count: number; }[]>",
           "listLiveChunksByIds: (ids: number[], policy: PageReadPolicy, floor: TrustTier | undefined) => Promise<LiveChunkRow[]>",
           "listLiveTakesByIds: (ids: number[], policy: PageReadPolicy, floor: TrustTier | undefined) => Promise<LiveTakeRow[]>",
@@ -4643,6 +4647,7 @@
           "hasDrainableProjectionJob: (opts?: { media?: boolean; }) => Promise<boolean>",
           "hasExtractedEvents: (sourceId: string, pageId: number) => Promise<boolean>",
           "hasLabelledOnlyMember: () => Promise<boolean>",
+          "hasNonOwnerAccessHolder: (ownerMemberId: string) => Promise<boolean>",
           "hasNotifierCoverage: () => Promise<boolean>",
           "hasPersistenceTable: (table: PersistenceTable) => Promise<boolean>",
           "hasSupersedeEdges: () => Promise<boolean>",
@@ -4725,6 +4730,7 @@
           "listGuestSourceIds: (sourceIds: readonly string[]) => Promise<string[]>",
           "listHeldFenceCells: (keys: readonly HeldFenceCellKey[]) => Promise<HeldFenceCellRow[]>",
           "listIdentityDecisions: () => Promise<IdentityDecisionsRead>",
+          "listKnownNames: (opts: KnownNamesStatementOpts) => Promise<KnownNamesRow[]>",
           "listLinkSources: (opts?: { sourceId?: string; sourceIds?: string[]; }) => Promise<{ link_source: string | null; count: number; }[]>",
           "listLiveChunksByIds: (ids: number[], policy: PageReadPolicy, floor: TrustTier | undefined) => Promise<ContradictionsCycleSql.LiveChunkRow[]>",
           "listLiveTakesByIds: (ids: number[], policy: PageReadPolicy, floor: TrustTier | undefined) => Promise<ContradictionsCycleSql.LiveTakeRow[]>",
@@ -6517,7 +6523,7 @@
           "error?: string | undefined",
           "fence_issues?: FenceIssueWire[] | undefined",
           "fences_normalized?: FenceFix[] | undefined",
-          "flag_reason?: \"markup_heavy\" | \"oversized\" | \"instruction_like\" | undefined",
+          "flag_reason?: \"oversized\" | \"markup_heavy\" | \"instruction_like\" | undefined",
           "flagged?: boolean | undefined",
           "frontmatter_recovery?: { quoted: boolean; comment_value: boolean; } | undefined",
           "gate?: WriteGateAssessment | undefined",
@@ -8321,6 +8327,7 @@
           "cliHints?: { name?: string; aliases?: string[]; positional?: string[]; stdin?: string; hidden?: boolean; } | undefined",
           "cliOnly?: { argv: readonly string[]; } | undefined",
           "description: string",
+          "effect?: \"read\" | \"brain\" | \"outside\" | undefined",
           "handler: (ctx: OperationContext, params: Record<string, unknown>) => Promise<unknown>",
           "idempotent?: boolean | undefined",
           "localOnly?: boolean | undefined",
@@ -8328,6 +8335,7 @@
           "name: string",
           "outputRedaction: OutputRedactionPolicy",
           "params: Record<string, ParamDef>",
+          "policyVerb?: \"other\" | \"send\" | \"publish\" | \"spend\" | \"delete\" | \"sign_up\" | \"call\" | \"book\" | \"cancel\" | \"dispute\" | \"submit\" | \"return\" | \"use\" | \"renew\" | \"remind\" | undefined",
           "publishGateKey?: \"mcp.publish_skills\" | \"mcp.publish_advisor\" | \"mcp.publish_memory_settings\" | \"mcp.publish_wakeshift\" | undefined",
           "requiredScopes?: readonly string[] | undefined",
           "scope?: \"agent\" | \"read\" | \"write\" | \"admin\" | \"sources_admin\" | \"users_admin\" | undefined",
@@ -8776,6 +8784,7 @@
           "hasDrainableProjectionJob: (opts?: { media?: boolean; }) => Promise<boolean>",
           "hasExtractedEvents: (sourceId: string, pageId: number) => Promise<boolean>",
           "hasLabelledOnlyMember: () => Promise<boolean>",
+          "hasNonOwnerAccessHolder: (ownerMemberId: string) => Promise<boolean>",
           "hasNotifierCoverage: () => Promise<boolean>",
           "hasPersistenceTable: (table: connectGateImpl.PersistenceTable) => Promise<boolean>",
           "hasSupersedeEdges: () => Promise<boolean>",
@@ -8858,6 +8867,7 @@
           "listGuestSourceIds: (sourceIds: readonly string[]) => Promise<string[]>",
           "listHeldFenceCells: (keys: readonly cliReadsOpsImpl.HeldFenceCellKey[]) => Promise<cliReadsOpsImpl.HeldFenceCellRow[]>",
           "listIdentityDecisions: () => Promise<identityDecisionsImpl.IdentityDecisionsRead>",
+          "listKnownNames: (opts: knownNamesImpl.KnownNamesStatementOpts) => Promise<knownNamesImpl.KnownNamesRow[]>",
           "listLinkSources: (opts?: { sourceId?: string; sourceIds?: string[]; }) => Promise<{ link_source: string | null; count: number; }[]>",
           "listLiveChunksByIds: (ids: number[], policy: PageReadPolicy, floor: TrustTier | undefined) => Promise<contradictionsCycleImpl.LiveChunkRow[]>",
           "listLiveTakesByIds: (ids: number[], policy: PageReadPolicy, floor: TrustTier | undefined) => Promise<contradictionsCycleImpl.LiveTakeRow[]>",
@@ -10686,7 +10696,7 @@
         "members": [
           "block: { token_cap: number; tokenizer: string; }",
           "build: { args: string[]; rebuild_argv: string[] | null; ms: number; built_at: string; generation: number; }",
-          "catalog: { name: string; catalog_hash: string; source: { kind: \"dir\" | \"bundled\" | \"json\" | \"claude_plugins\"; dirs?: string[]; stdin?: boolean; file?: string; snapshot?: \"source.json\"; bundled_skills?: number; claude_dir?: string; }; fingerprint_sha256: string | null; skill_count: number; skipped: SkippedSkill[]; scope: \"user\" | \"project\"; hints: \"shown\" | \"names_only\"; harness: string | null; routing: { file: string; rows: number; unmatched: number; stat: [string, number, number]; } | null; audiences?: 1; }",
+          "catalog: { name: string; catalog_hash: string; source: { kind: \"dir\" | \"bundled\" | \"json\" | \"claude_plugins\"; dirs?: string[]; stdin?: boolean; file?: string; snapshot?: \"source.json\"; bundled_skills?: number; claude_dir?: string; }; fingerprint_sha256: string | null; skill_count: number; skipped: SkippedSkill[]; scope: \"user\" | \"project\"; hints: \"shown\" | \"names_only\"; harness: string | null; routing: { file: string; rows: number; unmatched: number; stat: [string, number, number]; } | null; audiences?: 1; declared_jobs?: number; }",
           "gbrain_commit: string | null",
           "gbrain_version: string",
           "index: { file: \"index.bin\"; index_hash: string; size: number; n_terms: number; n_postings: number; truncated_skills: number; }",
@@ -10730,6 +10740,19 @@
         "signature": [
           "{ failOpen?: boolean | undefined; deadlineMs?: number | undefined; sessionTokenBudget?: number | undefined; loadHint?: string | undefined; readRoot?: string | undefined; audience?: \"owner\" | \"others\" | undefined; hidden?: readonly string[] | undefined; namesOnly?: boolean | undefined; explainTarget?: string | undefined; router?: boolean | undefined; offline?: boolean | undefined; now?: (() => number) | undefined; }"
         ]
+      },
+      {
+        "kind": "interface",
+        "members": [
+          "catalog: string",
+          "est_minutes_per_unit?: number | undefined",
+          "id: string",
+          "job: string",
+          "name: string",
+          "requires: (\"transcripts\" | \"gmail\" | \"calendar\")[]",
+          "signal: string"
+        ],
+        "name": "DeclaredJob"
       },
       {
         "kind": "variable",
@@ -10991,6 +11014,13 @@
         "name": "openCatalog",
         "signature": [
           "(catalogs: string[], opts?: CatalogHandleOptions) => CatalogHandle"
+        ]
+      },
+      {
+        "kind": "function",
+        "name": "readDeclaredJobs",
+        "signature": [
+          "(opts?: { home?: string; env?: NodeJS.ProcessEnv; catalogs?: string[]; audience?: \"owner\" | \"others\"; }) => { jobs: DeclaredJob[]; errors: string[]; }"
         ]
       },
       {
