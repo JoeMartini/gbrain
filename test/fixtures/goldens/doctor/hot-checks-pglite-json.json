@@ -215,6 +215,26 @@
             "status": "ok"
           },
           {
+            "category": "skill",
+            "elapsed_ms": "<volatile>",
+            "message": "No skill-saved hooks (GBRAIN_HOME/.gbrain/hooks/skill-saved.d/ does not exist)",
+            "name": "skill_save_hooks",
+            "priority": "hygiene",
+            "readiness_state": "not_applicable",
+            "severity": "info",
+            "status": "ok"
+          },
+          {
+            "category": "skill",
+            "elapsed_ms": "<volatile>",
+            "message": "Personal skill follow is not enrolled on this machine",
+            "name": "skill_follow_health",
+            "priority": "hygiene",
+            "readiness_state": "not_applicable",
+            "severity": "info",
+            "status": "ok"
+          },
+          {
             "category": "ops",
             "details": {
               "enabled": false,
@@ -3788,6 +3808,18 @@
           },
           {
             "category": "brain",
+            "details": {
+              "enforcement": "advisory",
+              "harnesses": []
+            },
+            "elapsed_ms": "<volatile>",
+            "message": "Nothing is enforced, so no harness needs gbrain's policy hook.",
+            "name": "policy_hook_missing",
+            "priority": "p0",
+            "status": "ok"
+          },
+          {
+            "category": "brain",
             "elapsed_ms": "<volatile>",
             "message": "No confirmed standing rules to check (gbrain correct saves one).",
             "name": "rules_regression",
@@ -5410,7 +5442,8 @@
               "prefixes": [
                 "test/",
                 "attachments/",
-                ".raw/"
+                ".raw/",
+                "atoms/_"
               ]
             },
             "elapsed_ms": "<volatile>",
@@ -6280,6 +6313,26 @@
             "message": "1 skill(s), 0 KB, 0 gbrain invocation(s) (0 with undeclared subcommands, flags checked); no findings",
             "name": "skill_health",
             "priority": "hygiene",
+            "status": "ok"
+          },
+          {
+            "category": "skill",
+            "elapsed_ms": "<volatile>",
+            "message": "No skill-saved hooks (GBRAIN_HOME/.gbrain/hooks/skill-saved.d/ does not exist)",
+            "name": "skill_save_hooks",
+            "priority": "hygiene",
+            "readiness_state": "not_applicable",
+            "severity": "info",
+            "status": "ok"
+          },
+          {
+            "category": "skill",
+            "elapsed_ms": "<volatile>",
+            "message": "Personal skill follow is not enrolled on this machine",
+            "name": "skill_follow_health",
+            "priority": "hygiene",
+            "readiness_state": "not_applicable",
+            "severity": "info",
             "status": "ok"
           },
           {
@@ -9868,6 +9921,18 @@
           },
           {
             "category": "brain",
+            "details": {
+              "enforcement": "advisory",
+              "harnesses": []
+            },
+            "elapsed_ms": "<volatile>",
+            "message": "Nothing is enforced, so no harness needs gbrain's policy hook.",
+            "name": "policy_hook_missing",
+            "priority": "p0",
+            "status": "ok"
+          },
+          {
+            "category": "brain",
             "elapsed_ms": "<volatile>",
             "message": "No confirmed standing rules to check (gbrain correct saves one).",
             "name": "rules_regression",
@@ -11490,7 +11555,8 @@
               "prefixes": [
                 "test/",
                 "attachments/",
-                ".raw/"
+                ".raw/",
+                "atoms/_"
               ]
             },
             "elapsed_ms": "<volatile>",
