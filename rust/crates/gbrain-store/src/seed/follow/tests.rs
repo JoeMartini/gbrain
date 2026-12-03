@@ -176,6 +176,15 @@ fn relation_digest_refuses_a_foreign_seed_an_unseeded_store_and_an_unknown_relat
 }
 
 #[test]
+fn the_stored_seed_id_is_the_seed_that_owns_the_store_and_none_for_an_unseeded_one() {
+    assert_eq!(store().stored_seed_id().unwrap(), None);
+    assert_eq!(
+        seeded_config().stored_seed_id().unwrap().as_deref(),
+        Some(SEED)
+    );
+}
+
+#[test]
 fn fact_fingerprints_give_the_normalized_and_the_raw_text_hash() {
     let both = super::fact_fingerprints(&[
         "Hello,  World.".to_owned(),
@@ -1635,6 +1644,10 @@ const R_LIVE: &str = "01a1efa3-9ee6-701e-ada3-d202d5776740";
 
 /// Every stored entry but the store's own bookkeeping (counters, the manifest, digest entries).
 fn snapshot(s: &Store) -> Vec<(Vec<u8>, Vec<u8>)> {
+    // Every write's pre-fold step moves some pending keyword records into the postings
+    // (`keyword/prefold.rs`), so the snapshot compares the folded index: the same answers, one
+    // layout.
+    s.write(|w| crate::keyword::fold_pending(w)).unwrap();
     let read = s.read().unwrap();
     let mut out = Vec::new();
     crate::kv::KvRead::scan(&*read, &[], &[0xFF; 64], false, &mut |k, v| {

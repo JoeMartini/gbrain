@@ -175,8 +175,13 @@ fn oauth_clients_the_old_seed_wrote_read_as_this_builds_seed_stores_them() {
 
 #[test]
 fn an_old_store_opens_on_the_new_format_and_says_so() {
+    // The 766 addon's store holds a seed manifest, so the build that opens it upgrades it to the native
+    // number (6, then 7) and then moves it to the seeded-store number.
     let old = old_store();
-    assert_eq!(old.info().format_version, crate::format::FORMAT_VERSION);
+    assert_eq!(
+        old.info().format_version,
+        crate::format::SEEDED_FORMAT_VERSION
+    );
     const { assert!(crate::format::FORMAT_VERSION > 5) };
     let read = old.read().unwrap();
     let stored: Value = crate::get_json(&*read, &keys::meta("format"))
@@ -184,7 +189,7 @@ fn an_old_store_opens_on_the_new_format_and_says_so() {
         .unwrap();
     assert_eq!(
         stored["format_version"],
-        json!(crate::format::FORMAT_VERSION)
+        json!(crate::format::SEEDED_FORMAT_VERSION)
     );
 }
 
@@ -318,7 +323,7 @@ fn dump(read: &dyn KvRead) -> Vec<(Vec<u8>, Vec<u8>)> {
 
 /// The records that differ between two stores seeded from the same rows at different times or
 /// with different ids: the brain id, the clocks, the record file's own counters, and the shared
-/// skill catalog's random token secret (`x 0x04`), which a fresh store writes and an older store
+/// skill catalog's random token secret (`x 0x0d`), which a fresh store writes and an older store
 /// gets the first time it is read (`Store::shared_skill_token_secret`), and the stamp a new seed writes
 /// (`owner_only_marks::MIRROR_MARKER`), which an old seed never wrote.
 fn volatile(key: &[u8]) -> bool {
@@ -329,7 +334,7 @@ fn volatile(key: &[u8]) -> bool {
         b"M\0seq",
         b"Ctrust.backfill_completed_at",
         b"Cwrite_gate.scan_baseline",
-        &[keys::ACCESS_MEMBERS, 0x04],
+        &[keys::ACCESS_MEMBERS, crate::shared_skill_members::STATE],
     ]
     .contains(&key)
 }
@@ -369,6 +374,9 @@ fn an_old_seeded_store_reads_owner_only_closed_and_held_and_a_new_one_open() {
 #[test]
 fn every_record_the_old_seed_wrote_matches_this_builds_seed() {
     let (old, new) = (old_store(), new_store());
+    // This build's writes leave keyword postings pending until a fold (store format 13); fold them
+    // so both stores hold the postings themselves.
+    new.write(|w| crate::keyword::fold_pending(w)).unwrap();
     let old = dump(&*old.read().unwrap());
     let new = dump(&*new.read().unwrap());
     let keep = |records: Vec<(Vec<u8>, Vec<u8>)>| -> std::collections::BTreeMap<Vec<u8>, Vec<u8>> {

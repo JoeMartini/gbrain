@@ -255,7 +255,7 @@
           "invalidateWithdrawnPages: (sourceId: string, slugs: readonly string[]) => Promise<Array<{ id: number; slug: string; knowledge_revision: string; }>>",
           "isDeferredReplacementHeld: (sourceId: string, slug: string, revision: string, claim: string) => Promise<boolean>",
           "isFactPurged: (sourceId: string, visibility: string, claim: string, entitySlug: string | null) => Promise<boolean>",
-          "isFolderRestricted: (sourceId: string, slug: string) => Promise<boolean>",
+          "isFolderRestricted: (sourceId: string, slug: string, opts?: { timeoutMs?: number; }) => Promise<boolean>",
           "keywordBoundedRead: <T>(read: (db: Pick<BrainEngine, \"executeRaw\">) => Promise<T>) => Promise<T>",
           "listAccessPolicySourceIds: () => Promise<string[]>",
           "listAccessTokens: () => Promise<AccessTokenRow[]>",
@@ -443,7 +443,7 @@
           "readFolderAccess: (readers: readonly string[]) => Promise<FolderAccessRows>",
           "readGuestSourceRow: (sourceId: string) => Promise<GuestSourceLookupRow>",
           "readHealthMemoClock: () => Promise<string>",
-          "readIgnoredPrivacyLabelPages: (sourceId: string, scope: { slugs: readonly string[]; } | { since: string; }, opts?: { limit?: number; timeoutMs?: number; }) => Promise<IgnoredLabelPageRow[]>",
+          "readIgnoredPrivacyLabelPages: (sourceId: string, scope: { slugs: readonly string[]; } | { since: string; }, opts?: { limit?: number; timeoutMs?: number; honorAliases?: boolean; }) => Promise<IgnoredLabelPageRow[]>",
           "readJournalLimitRows: () => Promise<Array<{ key: string | null; value: string | null; }>>",
           "readLedgerSource: (sourceId: string, opts?: { batch?: boolean; }) => Promise<LedgerSource | null>",
           "readLinkContextMatches: (asks: readonly LinkContextAsk[]) => Promise<LinkContextMatch[]>",
@@ -1676,7 +1676,7 @@
           "invalidateWithdrawnPages: (sourceId: string, slugs: readonly string[]) => Promise<WithdrawnPageRow[]>",
           "isDeferredReplacementHeld: (sourceId: string, slug: string, revision: string, claim: string) => Promise<boolean>",
           "isFactPurged: (sourceId: string, visibility: string, claim: string, entitySlug: string | null) => Promise<boolean>",
-          "isFolderRestricted: (sourceId: string, slug: string) => Promise<boolean>",
+          "isFolderRestricted: (sourceId: string, slug: string, opts?: { timeoutMs?: number; }) => Promise<boolean>",
           "keywordBoundedRead: <T>(read: (db: Pick<BrainEngine, \"executeRaw\">) => Promise<T>) => Promise<T>",
           "listAccessPolicySourceIds: () => Promise<string[]>",
           "listAccessTokens: () => Promise<AccessTokenRow[]>",
@@ -1925,7 +1925,7 @@
           "readFolderAccess: (readers: readonly string[]) => Promise<FolderAccessRows>",
           "readGuestSourceRow: (sourceId: string) => Promise<GuestSourceLookupRow>",
           "readHealthMemoClock: () => Promise<string>",
-          "readIgnoredPrivacyLabelPages: (sourceId: string, scope: { slugs: readonly string[]; } | { since: string; }, opts?: { limit?: number; timeoutMs?: number; }) => Promise<IgnoredLabelPageRow[]>",
+          "readIgnoredPrivacyLabelPages: (sourceId: string, scope: { slugs: readonly string[]; } | { since: string; }, opts?: { limit?: number; timeoutMs?: number; honorAliases?: boolean; }) => Promise<IgnoredLabelPageRow[]>",
           "readJournalLimitRows: () => Promise<{ key: string | null; value: string | null; }[]>",
           "readLedgerSource: (sourceId: string, opts?: { batch?: boolean; }) => Promise<LedgerSource | null>",
           "readLinkContextMatches: (asks: readonly LinkContextAsk[]) => Promise<LinkContextMatch[]>",
@@ -4330,6 +4330,7 @@
       {
         "kind": "interface",
         "members": [
+          "abortSignal?: AbortSignal | undefined",
           "inputType?: \"query\" | \"document\" | undefined"
         ],
         "name": "EmbedMultimodalOpts"
@@ -4683,7 +4684,7 @@
           "invalidateWithdrawnPages: (sourceId: string, slugs: readonly string[]) => Promise<Array<{ id: number; slug: string; knowledge_revision: string; }>>",
           "isDeferredReplacementHeld: (sourceId: string, slug: string, revision: string, claim: string) => Promise<boolean>",
           "isFactPurged: (sourceId: string, visibility: string, claim: string, entitySlug: string | null) => Promise<boolean>",
-          "isFolderRestricted: (sourceId: string, slug: string) => Promise<boolean>",
+          "isFolderRestricted: (sourceId: string, slug: string, opts?: { timeoutMs?: number; }) => Promise<boolean>",
           "keywordBoundedRead: <T>(read: (db: Pick<BrainEngine, \"executeRaw\">) => Promise<T>) => Promise<T>",
           "listAccessPolicySourceIds: () => Promise<string[]>",
           "listAccessTokens: () => Promise<AccessTokenRow[]>",
@@ -4871,7 +4872,7 @@
           "readFolderAccess: (readers: readonly string[]) => Promise<FolderAccessRows>",
           "readGuestSourceRow: (sourceId: string) => Promise<GuestSourceLookupRow>",
           "readHealthMemoClock: () => Promise<string>",
-          "readIgnoredPrivacyLabelPages: (sourceId: string, scope: { slugs: readonly string[]; } | { since: string; }, opts?: { limit?: number; timeoutMs?: number; }) => Promise<IgnoredLabelPageRow[]>",
+          "readIgnoredPrivacyLabelPages: (sourceId: string, scope: { slugs: readonly string[]; } | { since: string; }, opts?: { limit?: number; timeoutMs?: number; honorAliases?: boolean; }) => Promise<IgnoredLabelPageRow[]>",
           "readJournalLimitRows: () => Promise<Array<{ key: string | null; value: string | null; }>>",
           "readLedgerSource: (sourceId: string, opts?: { batch?: boolean; }) => Promise<LedgerSource | null>",
           "readLinkContextMatches: (asks: readonly LinkContextAsk[]) => Promise<LinkContextMatch[]>",
@@ -8820,7 +8821,7 @@
           "invalidateWithdrawnPages: (sourceId: string, slugs: readonly string[]) => Promise<withdrawalPages.WithdrawnPageRow[]>",
           "isDeferredReplacementHeld: (sourceId: string, slug: string, revision: string, claim: string) => Promise<boolean>",
           "isFactPurged: (sourceId: string, visibility: string, claim: string, entitySlug: string | null) => Promise<boolean>",
-          "isFolderRestricted: (sourceId: string, slug: string) => Promise<boolean>",
+          "isFolderRestricted: (sourceId: string, slug: string, _opts?: { timeoutMs?: number; }) => Promise<boolean>",
           "keywordBoundedRead: <T>(read: (db: Pick<BrainEngine, \"executeRaw\">) => Promise<T>) => Promise<T>",
           "listAccessPolicySourceIds: () => Promise<string[]>",
           "listAccessTokens: () => Promise<writeMiscImpl.AccessTokenRow[]>",
@@ -9050,7 +9051,7 @@
           "readFolderAccess: (readers: readonly string[]) => Promise<accessControlImpl.FolderAccessRows>",
           "readGuestSourceRow: (sourceId: string) => Promise<GuestSourceLookupRow>",
           "readHealthMemoClock: () => Promise<string>",
-          "readIgnoredPrivacyLabelPages: (sourceId: string, scope: { slugs: readonly string[]; } | { since: string; }, opts?: { limit?: number; timeoutMs?: number; }) => Promise<entityReadsImpl.IgnoredLabelPageRow[]>",
+          "readIgnoredPrivacyLabelPages: (sourceId: string, scope: { slugs: readonly string[]; } | { since: string; }, opts?: { limit?: number; timeoutMs?: number; honorAliases?: boolean; }) => Promise<entityReadsImpl.IgnoredLabelPageRow[]>",
           "readJournalLimitRows: () => Promise<{ key: string | null; value: string | null; }[]>",
           "readLedgerSource: (sourceId: string, opts?: { batch?: boolean; }) => Promise<beliefImpl.LedgerSource | null>",
           "readLinkContextMatches: (asks: readonly linkReadsImpl.LinkContextAsk[]) => Promise<linkReadsImpl.LinkContextMatch[]>",
@@ -10722,7 +10723,7 @@
         "kind": "type",
         "name": "CatalogHandleOptions",
         "signature": [
-          "{ home?: string | undefined; failOpen?: boolean | undefined; deadlineMs?: number | undefined; sessionTokenBudget?: number | undefined; loadHint?: string | undefined; readRoot?: string | undefined; audience?: \"owner\" | \"others\" | undefined; hidden?: readonly string[] | undefined; namesOnly?: boolean | undefined; explainTarget?: string | undefined; router?: boolean | undefined; offline?: boolean | undefined; env?: NodeJS.ProcessEnv | undefined; now?: (() => number) | undefined; }"
+          "{ home?: string | undefined; failOpen?: boolean | undefined; deadlineMs?: number | undefined; sessionTokenBudget?: number | undefined; loadHint?: string | undefined; readRoot?: string | undefined; audience?: \"owner\" | \"others\" | undefined; hidden?: readonly string[] | undefined; namesOnly?: boolean | undefined; explainTarget?: string | undefined; router?: boolean | \"openclaw\" | undefined; offline?: boolean | undefined; env?: NodeJS.ProcessEnv | undefined; now?: (() => number) | undefined; }"
         ]
       },
       {
@@ -10742,7 +10743,7 @@
         "kind": "type",
         "name": "CatalogTurnOptions",
         "signature": [
-          "{ failOpen?: boolean | undefined; deadlineMs?: number | undefined; sessionTokenBudget?: number | undefined; loadHint?: string | undefined; readRoot?: string | undefined; audience?: \"owner\" | \"others\" | undefined; hidden?: readonly string[] | undefined; namesOnly?: boolean | undefined; explainTarget?: string | undefined; router?: boolean | undefined; offline?: boolean | undefined; now?: (() => number) | undefined; }"
+          "{ failOpen?: boolean | undefined; deadlineMs?: number | undefined; sessionTokenBudget?: number | undefined; loadHint?: string | undefined; readRoot?: string | undefined; audience?: \"owner\" | \"others\" | undefined; hidden?: readonly string[] | undefined; namesOnly?: boolean | undefined; explainTarget?: string | undefined; router?: boolean | \"openclaw\" | undefined; offline?: boolean | undefined; now?: (() => number) | undefined; }"
         ]
       },
       {
@@ -10834,7 +10835,7 @@
           "now?: (() => number) | undefined",
           "offline?: boolean | undefined",
           "readRoot?: string | undefined",
-          "router?: boolean | undefined",
+          "router?: boolean | \"openclaw\" | undefined",
           "sessionTokenBudget?: number | undefined"
         ],
         "name": "ResolveOptions"
