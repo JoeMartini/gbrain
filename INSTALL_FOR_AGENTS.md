@@ -750,10 +750,9 @@ timeout of at least 10 s. The wrapper and its rules:
   (v0.60.426.0). Size the host for (concurrency + 1) × the cap
   ([deployment](docs/guides/minions-deployment.md#per-job-process-isolation---job-isolation-process)).
 
-- **Live sync** (every 15 min): `gbrain sync --repo ~/brain && gbrain embed --stale`
-  — or `gbrain sync --watch` for a continuous loop. Safe on keyless brains:
-  a bare `gbrain embed --stale` exits 0 with a stderr note when embeddings
-  are disabled, so the chain doesn't break.
+- **Live sync** (every 15 min): register once (`gbrain sources add <id> --path ~/brain`),
+  then run `gbrain sync --source <id> && gbrain embed --stale` (or `gbrain sync --watch`).
+  Safe keyless: `gbrain embed --stale` exits 0 with a stderr note when embeddings are off.
 - **Health gate** (daily): `gbrain autopilot --status` — exit 0 fresh (or
   nothing installed), 1 needs attention (stale heartbeat, never ran, or
   paused), 2 the daemon took itself out of rotation. Filesystem-only, so it
@@ -773,21 +772,14 @@ Verify: `gbrain integrations doctor` (after at least one is configured)
 
 ### A bot that answers in channels or shared sessions
 
-Every successful MCP tool call except `recall`, `extract_facts` and
-`forget_fact` can carry a `_meta.brain_hot_memory` block. It holds recent
-facts from the connection's own source: a token's write source (the first id
-of its source grant), a stdio server's resolved source, or `default`. For a
-member token whose first source is that member's private source, the block
-holds that member's own facts, such as preferences from a direct message. The
-grant still holds: the block never draws on a source the connection can't
-read. But the harness may put it into its context, so the member's facts can
-reach a channel reply other people read.
-
-A harness running a channel or other shared session should set
-`_meta.hot_memory: "off"` on each tool call, on the MCP request beside
-`arguments` or inside the arguments. That call then carries no block. One
-member's direct-message session can keep it. Details:
-[MCP_META_CHANNELS.md](docs/protocol/MCP_META_CHANNELS.md#brain_hot_memory-when-it-appears-and-how-to-turn-it-off).
+`_meta.brain_hot_memory` is harness opt-in on remote MCP calls (request-level
+`_meta.include_meta: true` or `_meta.hot_memory: "on"`; tool-arg `include_meta`
+does not enable it). When opted in, it holds recent facts from the
+connection's own source, which for a member token may be that member's private
+source. A harness answering a shared channel should still send
+`_meta.hot_memory: "off"` (which overrides `include_meta: true`) so private
+facts never ride into a group reply. Details:
+[MCP_META_CHANNELS.md](docs/protocol/MCP_META_CHANNELS.md#brain_hot_memory).
 
 ## Step 9: Verify
 
