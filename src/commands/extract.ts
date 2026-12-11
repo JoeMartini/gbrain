@@ -207,15 +207,7 @@ async function snapshotStampTimes(
   const versionMs = Date.parse(versionTs);
   for (let i = 0; i < refs.length; i += BATCH_SIZE) {
     const batch = refs.slice(i, i + BATCH_SIZE);
-    const rows = await engine.executeRaw<{ slug: string; source_id: string; updated_at_iso: string }>(
-      `SELECT p.slug, p.source_id,
-              to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at_iso
-         FROM pages p
-         JOIN unnest($1::text[], $2::text[]) AS v(slug, source_id)
-           ON p.slug = v.slug AND p.source_id = v.source_id
-        WHERE p.deleted_at IS NULL`,
-      [batch.map(r => r.slug), batch.map(r => r.source_id)],
-    );
+    const rows = await engine.readPageStampTimes(batch.map(r => r.slug), batch.map(r => r.source_id));
     for (const r of rows) {
       const iso = Date.parse(r.updated_at_iso) >= versionMs ? r.updated_at_iso : versionTs;
       out.set(`${r.source_id}\u0000${r.slug}`, iso);
@@ -1482,7 +1474,7 @@ async function extractForSlugs(
             let written: number | null | undefined;
             if ((snapshot && isAttendanceOriginPage({ type: snapshot.page.type, slug: snapshot.page.slug, frontmatter: snapshot.page.frontmatter })) || ownership.origins.has(slug) || links.some(link => link.link_type === 'attended' && link.origin_slug === slug && link.to_slug === slug)) {
               if (!snapshot) throw new Error('Link extraction origin is missing');
-              written = await extractionWrite('links', links.length, [{ slug, source_id: sourceId ?? 'default' }], () => replaceFileLinks(engine, slug, sourceId ?? 'default', links, includeFrontmatter, snapshot!, ownership!, content, { pack, globalBasename }));
+              written = await extractionWrite('links', links.length, [{ slug, source_id: sourceId ?? 'default' }], () => replaceFileLinks(engine, slug, sourceId ?? 'default', links, includeFrontmatter, snapshot!, ownership!, content, { pack, globalBasename, aliases }));
               if (written === null) return;
             }
             linksCreated += written ?? await replaceLinksReportingLoss(slug, links, ownership);
@@ -1806,7 +1798,7 @@ export async function extractLinksForSlugs(
       if ((snapshot && isAttendanceOriginPage({ type: snapshot.page.type, slug: snapshot.page.slug, frontmatter: snapshot.page.frontmatter })) || ownership.origins.has(slug) || links.some(link => link.link_type === 'attended' && link.origin_slug === slug && link.to_slug === slug)) {
         if (!snapshot) throw new Error('Link extraction origin is missing');
         attendanceOwnership ??= await fileLinkOwnership(engine, sourceId);
-        written = await replaceFileLinks(engine, slug, sourceId, links, includeFrontmatter, snapshot, attendanceOwnership, content, { pack, globalBasename });
+        written = await replaceFileLinks(engine, slug, sourceId, links, includeFrontmatter, snapshot, attendanceOwnership, content, { pack, globalBasename, aliases });
         if (written === null) continue;
       }
       created += written ?? await replacePageFileLinks(engine, slug, sourceId, links, includeFrontmatter, ownership) ?? 0;
