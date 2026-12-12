@@ -78,10 +78,10 @@ describe('a client of the owner, for a remote caller', () => {
     const routes = OWNER_IPC_ROUTES as Record<string, string>;
     expect([...OWNER_IPC_REMOTE_READS].filter(member => routes[member] !== 'forward')).toEqual([]);
     for (const write of ['putPage', 'deletePage', 'executeRaw', 'executeRawDirect', 'setConfig', 'acquireCycleLock', 'resolveTake', 'applyTransactionSettings',
-      'countBrainLivePages', 'readSegmentRegions', 'readLedgerSource', 'writerReleaseStore', 'groupPublishStore', 'persistenceUpkeepStore', 'topologyStore', 'gitDurabilityStore']) {
+      'countBrainLivePages', 'readSegmentRegions', 'readLedgerSource', 'writerReleaseStore', 'groupPublishStore', 'persistenceUpkeepStore', 'topologyStore', 'gitDurabilityStore', 'chronicleStore']) {
       expect(OWNER_IPC_REMOTE_READS.has(write)).toBe(false);
     }
-    for (const factory of ['writerReleaseStore', 'groupPublishStore', 'persistenceUpkeepStore', 'topologyStore', 'gitDurabilityStore']) {
+    for (const factory of ['writerReleaseStore', 'groupPublishStore', 'persistenceUpkeepStore', 'topologyStore', 'gitDurabilityStore', 'chronicleStore']) {
       expect(routes[factory]).toBe('refuse');
     }
   });
@@ -109,6 +109,7 @@ describe('a client of the owner, for a remote caller', () => {
     ran.length = 0;
     expect(OWNER_IPC_REMOTE_READS.has('readDoctorSources')).toBe(false);
     expect(await refusal(withRemoteCaller(true, () => client.readDoctorSources!('all_ids')))).toMatchObject({ code: 'engine_capability_missing' });
+
     expect(ran).toEqual([]);
   });
 
@@ -118,12 +119,21 @@ describe('a client of the owner, for a remote caller', () => {
     for (const [member, args] of [
       ['putPage', ['remote/page', {}]], ['executeRaw', ['DELETE FROM pages']], ['countBrainLivePages', []],
       ['readSegmentRegions', [[{ page_id: 1, chunk_id: 1 }]]], ['readLedgerSource', ['default']],
-      ['writerReleaseStore', []], ['groupPublishStore', []], ['persistenceUpkeepStore', []], ['topologyStore', []], ['gitDurabilityStore', []],
+      ['writerReleaseStore', []], ['groupPublishStore', []], ['persistenceUpkeepStore', []], ['topologyStore', []], ['gitDurabilityStore', []], ['chronicleStore', []],
     ] as const) {
       const out = await refusal(remote(member, [...args]));
       expect(out.code).toBe('engine_capability_missing');
       expect(out.message).toContain(member.endsWith('Store') ? 'transactions, reserved connections and engine callbacks do not cross the owner socket' : "a remote caller's write is not sent to the brain owner");
     }
+    expect(ran).toEqual([]);
+  });
+
+  test('a local caller is refused the chronicle store factory too, since its statements run on the engine that made it', async () => {
+    ran.length = 0;
+    expect(OWNER_IPC_ROUTES.chronicleStore).toBe('refuse');
+    const out = await refusal(withRemoteCaller(false, () => client.chronicleStore!()));
+    expect(out.code).toBe('engine_capability_missing');
+    expect(out.message).toContain('transactions, reserved connections and engine callbacks do not cross the owner socket');
     expect(ran).toEqual([]);
   });
 
@@ -216,6 +226,20 @@ describe('a real Rust owner and client', () => {
       expect(owner.ownerRole).toBe('owner');
       expect(client.ownerRole).toBe('client');
 
+      // Part 6b access reads a remote caller needs: whoami resolves the caller's member binding through
+      // readLiveMember, and a reader-only read (findPagesByTitles) carries the caller's page scope. Both must serve
+      // on the client; a client that refuses them breaks every remote whoami (carbon MUST 3).
+      const token = await owner.insertAccessToken({ name: 'ipc-member', token_hash: 'x'.repeat(64), scopes: ['read'], permissions: {}, source_grant: 'federated', source_id: 'default', federated_read: ['default'], allowed_operations: null, takes_holders: ['world'] } as never);
+      await owner.insertAccessMember({ id: 'ipc-member-example', displayName: null, email: null, kind: 'person', groups: [], bindTokenId: token.id } as never);
+      await owner.putPage('ipc/plan', { type: 'note', title: 'Plan', compiled_truth: 'plan body', timeline: '', frontmatter: {} }, { sourceId: 'default' } as never);
+      // readAccessMembers exposes every member's email, so it stays local-only: a remote client call must refuse.
+      expect(OWNER_IPC_REMOTE_READS.has('readAccessMembers')).toBe(false);
+      const memberRows = await withRemoteCaller(true, () => client.readAccessMembers!({ includeRemoved: true })).then(() => 'served', (e: unknown) => (e as { code?: string }).code);
+      expect(memberRows).toBe('engine_capability_missing');
+      const whoami = await withRemoteCaller(true, () => client.readLiveMember!('legacy_token', token.id));
+      expect(whoami).toEqual({ id: 'ipc-member-example', groups: [] });
+      const titles = await withRemoteCaller(true, () => client.findPagesByTitles!(['plan'], ['default'], ['note'], { excludePrivate: true }));
+      expect(titles.map(t => t.slug)).toEqual(['ipc/plan']);
       const page = await owner.putPage('ipc/live', {
         type: 'note', title: 'Owner transport', compiled_truth: 'body', timeline: '',
         effective_date: new Date('2026-12-09T12:00:00.000Z'), frontmatter: { status: 'live' },
