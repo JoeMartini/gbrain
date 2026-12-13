@@ -4309,6 +4309,13 @@
       },
       {
         "kind": "function",
+        "name": "discoverBeforeOpenAICall",
+        "signature": [
+          "(modelStr: string | undefined) => Promise<void>"
+        ]
+      },
+      {
+        "kind": "function",
         "name": "embed",
         "signature": [
           "(texts: string[], opts?: EmbedOpts) => Promise<Float32Array[]>"
@@ -4697,6 +4704,8 @@
         "kind": "interface",
         "members": [
           "cacheReadTokens?: number | undefined",
+          "cacheWrite1hTokens?: number | undefined",
+          "cacheWrite5mTokens?: number | undefined",
           "cacheWriteTokens?: number | undefined",
           "inputTokens: number",
           "outputTokens: number"
@@ -5235,7 +5244,7 @@
         "kind": "variable",
         "name": "CANONICAL_PRICING_VERSION",
         "signature": [
-          "\"2026-12-09.v1\""
+          "\"2026-12-11.v1\""
         ]
       },
       {
