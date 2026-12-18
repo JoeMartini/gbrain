@@ -80,6 +80,7 @@ test/belief-ledger-w5-time-model.test.ts
 test/belief-ledger-weekly-diff.test.ts
 test/belief-ledger-weekly-probes.test.ts
 test/belief-mention-disable-9548.test.ts
+test/bootstrap-push-health-relocated-root-12084.test.ts
 test/capacity-bounded-read-6803.test.ts
 test/capture-consent-admission.test.ts
 test/capture-dispatch-provenance-6524.test.ts
@@ -122,6 +123,7 @@ test/cycle/derived-write-through-commit.test.ts
 test/cycle/dream-reverse-write-commit.test.ts
 test/cycle/synthesize-concepts-merge.test.ts
 test/db-lock-reconnect.test.ts
+test/db-lock-release-retry.test.ts
 test/db-only-labels-gst2519.test.ts
 test/db-only-reimport-takes-fence-11182.test.ts
 test/db-wins-unimported-gst2579.test.ts
@@ -142,6 +144,7 @@ test/doctor-access-reach.test.ts
 test/doctor-attest-read-shared-scope.test.ts
 test/doctor-content-sanity-audit-settled.test.ts
 test/doctor-database-encoding.test.ts
+test/doctor-facts-absorb-single-pass-12131.test.ts
 test/doctor-frontmatter-holds.test.ts
 test/doctor-guard-ledger-checks.test.ts
 test/doctor-image-embedding-coverage.test.ts
@@ -158,6 +161,7 @@ test/duplicate-import-and-search-source-gst4957.test.ts
 test/edge-whitespace-twins.test.ts
 test/effect-commit-moved-head.test.ts
 test/embed-once-per-content-version.serial.test.ts
+test/embed-spend-hardening-12058.test.ts
 test/embed-stale-images-managed-6529.test.ts
 test/embedding-bare-model-label-8533.test.ts
 test/embedding-completion-atomic.serial.test.ts
@@ -550,6 +554,7 @@ test/graduation-target.test.ts
 test/graduation-verify-sync-freshness.test.ts
 test/graduation-verify.test.ts
 test/grandfather-managed.test.ts
+test/gst-7048-sparse-canonical-routing.test.ts
 test/guard-ledger-recreate-errors.test.ts
 test/guest-notes-scoped-role.test.ts
 test/harness-skills-epoch.test.ts
@@ -718,6 +723,7 @@ test/link-preparation-shared-index.test.ts
 test/link-transitions-source-migration-gst2228.test.ts
 test/links-attendance-blocked.test.ts
 test/links-extraction-yield.test.ts
+test/links-resolution-connection-loss.test.ts
 test/list-jobs-row-bound.test.ts
 test/list-pages-empty-type-notice-gbra449.test.ts
 test/loop-members-request-abort.test.ts
@@ -985,6 +991,7 @@ test/purge-age-coordinated.test.ts
 test/purge-context-facts-8859.test.ts
 test/purge-cross-source-rederive-10924.test.ts
 test/purge-deleted-overlong-filename-11404.test.ts
+test/purge-derived-facts-resurrection-12022.test.ts
 test/purge-expires-page-facts.test.ts
 test/purge-fact.test.ts
 test/purge-global-marker.test.ts
@@ -1008,6 +1015,7 @@ test/qm-personal-tools.test.ts
 test/qm-scope-read.test.ts
 test/qm-scope-writes.test.ts
 test/read-meta-diag.test.ts
+test/read-only-nowrite-guard.test.ts
 test/readers-label-setter.test.ts
 test/readers-noncanonical-owner-reads.test.ts
 test/readers-noncanonical.test.ts
@@ -1101,6 +1109,7 @@ test/search/rebuild-progress-queue-first-10367.test.ts
 test/search/rebuild-progress-steady-state.test.ts
 test/search/rerank-gate-hybrid.test.ts
 test/search/rerank-gate-telemetry.test.ts
+test/search/temporal-cutoff-isolation.test.ts
 test/secret-store-backup.test.ts
 test/secret-store-purge.test.ts
 test/secret-store.test.ts
