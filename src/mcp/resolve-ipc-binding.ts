@@ -23,7 +23,7 @@ import type { Server } from 'node:net';
 import type { BrainEngine } from '../core/engine.ts';
 import { withRequestConfigSnapshot } from '../core/config-snapshot.ts';
 import { withEngineScope } from '../core/engine-scope.ts';
-import { loadConfig } from '../core/config.ts';
+import { tryLoadConfig } from '../cli/safe-config.ts';
 import {
   CONTEXT_PACK_SERVER_BUDGET_MS,
   REMOTE_CONTEXT_PACK_SERVER_BUDGET_MS,
@@ -104,12 +104,16 @@ function defaultRebindDelayMs(): number {
  * leads the text. Off, this is the legacy assembly exactly. Always assembles
  * against the serve's OWN registered source [CX2-10].
  */
-export function turnContextWithBrief(engine: BrainEngine, sourceId: string, req: TurnContextRequest, clock: BriefClock = turnBriefClock()): Promise<TurnContextResult> {
-  return withEngineScope(engine, () => assembleScopedTurn(engine, sourceId, req, clock));
+export function turnContextWithBrief(engine: BrainEngine, sourceId: string, req: TurnContextRequest, clock: BriefClock = turnBriefClock(), turnBudgetMs?: number, startedAtMs?: number): Promise<TurnContextResult> {
+  const reqStartedAt = startedAtMs ?? Date.now();
+  return withEngineScope(engine, () => assembleScopedTurn(engine, sourceId, req, clock, turnBudgetMs, reqStartedAt));
 }
 
-async function assembleScopedTurn(engine: BrainEngine, sourceId: string, req: TurnContextRequest, clock: BriefClock): Promise<TurnContextResult> {
+async function assembleScopedTurn(engine: BrainEngine, sourceId: string, req: TurnContextRequest, clock: BriefClock, turnBudgetMs?: number, reqStartedAt: number = Date.now()): Promise<TurnContextResult> {
   const briefOn = await briefEnabled(engine);
+  const innerDeadlineAt = typeof turnBudgetMs === 'number' && turnBudgetMs > 0
+    ? reqStartedAt + Math.max(50, turnBudgetMs - 100)
+    : undefined;
   const base = await assembleTurnContext(engine, {
     sourceId,
     window: req.window ?? [],
@@ -119,8 +123,11 @@ async function assembleScopedTurn(engine: BrainEngine, sourceId: string, req: Tu
     // Per-request config read: `gbrain serve` is long-running, and the
     // lexical-arms switch reverts a false-fire regression on the NEXT turn
     // (adversarial F3).
-    lexicalArms: lexicalArmsEnabled(loadConfig()),
+    lexicalArms: lexicalArmsEnabled(tryLoadConfig()),
+    ...(typeof req.project === 'string' && req.project.trim() ? { project: req.project.trim() } : {}),
+    ...(innerDeadlineAt !== undefined ? { deadlineAt: innerDeadlineAt } : {}),
   });
+  if (base.bounded_memory?.outcome === 'opaque_unknown') return base;
   const last = req.window?.at(-1);
   const prompt = last?.role === 'user' ? last.text : '';
   if (!briefOn || !prompt.trim()) return base;
@@ -186,14 +193,17 @@ export async function bindResolveIpcForServe(
 ): Promise<ResolveIpcBinding> {
   let persistence: PersistenceIpcBinding | null = null;
   try {
-    const cfg = loadConfig();
+    const cfg = tryLoadConfig();
+    // The owner socket follows the brain the engine opened, which may be a mount (#5237).
+    const owner = residentPersistenceConfig(cfg);
+    const socketCfg = cfg ?? owner;
     // #5042: this serve's own source-keyed socket, plus the legacy URL-only
     // socket when it is free (older hooks and hooks naming no source).
     // #7612: a lean serve on Postgres binds its read socket alone, so it can
     // never hold either delegation-capable socket ahead of a read-write serve.
-    const readSocket = opts.lean ? resolveSocketPathForConfig(cfg, 'read', defaultSource) : null;
-    const resolveSocket = readSocket ?? resolveSocketPathForConfig(cfg, 'resolve', defaultSource);
-    const legacySocket = readSocket ?? resolveSocketPathForConfig(cfg);
+    const readSocket = opts.lean ? resolveSocketPathForConfig(socketCfg, 'read', defaultSource) : null;
+    const resolveSocket = readSocket ?? resolveSocketPathForConfig(socketCfg, 'resolve', defaultSource);
+    const legacySocket = readSocket ?? resolveSocketPathForConfig(socketCfg);
     if (!resolveSocket || !legacySocket) return NULL_BINDING;
 
     // #6573: a socket path the OS cannot bind (even after the per-user
@@ -203,9 +213,6 @@ export async function bindResolveIpcForServe(
       if (problem) process.stderr.write(`[resolve-ipc] ${ipcPathTooLongMessage(problem)}\n`);
       return problem !== null;
     };
-
-    // The owner socket follows the brain the engine opened, which may be a mount (#5237).
-    const owner = residentPersistenceConfig(cfg);
     // A Rust brain's serve owner publishes the same socket in its store directory (rust-engine/owner-ipc/), but only
     // once its engine reports persistence_journal: the provider runs SQL, which the Rust engine does not have yet.
     const rustOwner = (owner?.engine as string | undefined) === 'rust' && rustOwnerServesPersistence(engine.capabilities);
@@ -225,7 +232,7 @@ export async function bindResolveIpcForServe(
     // the secret-free resolve kind keeps working.
     let ipcSecret: string | undefined;
     try {
-      ipcSecret = ensureIpcSecretForConfig(cfg) ?? undefined;
+      ipcSecret = ensureIpcSecretForConfig(socketCfg) ?? undefined;
     } catch { /* turn_context disabled; resolve unaffected */ }
 
     // Serve-delegated sync kinds — built in their OWN try/catch so a
@@ -278,7 +285,7 @@ export async function bindResolveIpcForServe(
       }
     }
 
-    const { turnContextBudgetMs, contextPackBudgetMs } = resolveServeIpcBudgets(engine, cfg);
+    const { turnContextBudgetMs, contextPackBudgetMs } = resolveServeIpcBudgets(engine, socketCfg);
 
     const handlers: IpcHandlers = {
       // [CX2-10] Bound-source posture for BOTH kinds: the IPC layer
@@ -305,7 +312,7 @@ export async function bindResolveIpcForServe(
                 // config edit — a startup snapshot would freeze it until a
                 // serve restart. loadConfig is a file read (~1ms) inside the
                 // 400ms IPC budget.
-                lexicalArms: req.lexicalArms === false ? false : lexicalArmsEnabled(loadConfig()),
+                lexicalArms: req.lexicalArms === false ? false : lexicalArmsEnabled(tryLoadConfig()),
               },
             ),
           ),
@@ -314,16 +321,21 @@ export async function bindResolveIpcForServe(
       // [CX2-10] Always assembles against the server's OWN registered
       // source — cross-source requests are rejected in the IPC layer via
       // boundSourceId below, and the handler never honors a caller source.
-      turn_context: (req) =>
-        withRequestConfigSnapshot(engine, async () => {
+      turn_context: (req) => {
+        const reqStartedAt = Date.now();
+        return withRequestConfigSnapshot(engine, async () => {
           const rememberCallable = typeof opts.rememberCallable === 'function' ? opts.rememberCallable() : opts.rememberCallable ?? true;
-          const [context, pressure] = await Promise.all([
-            turnContextWithBrief(engine, defaultSource, req),
-            // Context-pressure gate for the harness hook (pressure.ts); a surface without remember never warns.
-            readPressureGate(engine, rememberCallable),
-          ]);
+          const pressurePromise = readPressureGate(engine, rememberCallable);
+          const context = await turnContextWithBrief(engine, defaultSource, req, turnBriefClock(), turnContextBudgetMs, reqStartedAt);
+          if (context.bounded_memory?.outcome === 'opaque_unknown') {
+            // silent-read-ok: discard in-flight pressure probe after opaque_unknown short-circuit
+            pressurePromise.catch(() => undefined);
+            return context;
+          }
+          const pressure = await pressurePromise;
           return { ...context, pressure };
-        }),
+        });
+      },
       // v0.45.7 ambient recall: boundary context pack. Extracted to
       // context-pack-handler.ts (directly testable against a real engine);
       // the runtime owns entity merge, banking, the since-cursor, and the

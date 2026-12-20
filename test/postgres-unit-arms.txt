@@ -129,9 +129,11 @@ test/db-lock-release-retry.test.ts
 test/db-only-labels-gst2519.test.ts
 test/db-only-reimport-takes-fence-11182.test.ts
 test/db-wins-unimported-gst2579.test.ts
+test/decide-proposals-accept-wait-recovery.test.ts
 test/decide-sql-move-parity.test.ts
 test/decide/conflict-conversation-facts.test.ts
 test/decide/conflict-proposals-managed.test.ts
+test/decide/proposal-accept-pending-12216.serial.test.ts
 test/declared-lineage-visibility.test.ts
 test/dedupe-collapse.test.ts
 test/degraded-engine-recovered-surface-9224.test.ts
@@ -164,6 +166,7 @@ test/dry-run-sources-files-12321.test.ts
 test/duplicate-import-and-search-source-gst4957.test.ts
 test/edge-whitespace-twins.test.ts
 test/effect-commit-moved-head.test.ts
+test/egress-withdrawals-deleted-facts-12833.test.ts
 test/embed-once-per-content-version.serial.test.ts
 test/embed-spend-hardening-12058.test.ts
 test/embed-stale-images-managed-6529.test.ts
@@ -311,6 +314,7 @@ test/engine-parity/owner-only-marks.test.ts
 test/engine-parity/owner-scans-direct.test.ts
 test/engine-parity/pack-presence-direct.test.ts
 test/engine-parity/page-guards-direct.test.ts
+test/engine-parity/page-history.test.ts
 test/engine-parity/page-metadata-direct.test.ts
 test/engine-parity/page-purge-journal-direct.test.ts
 test/engine-parity/page-purge-reads-direct.test.ts
@@ -514,6 +518,7 @@ test/first-session-suggestion.test.ts
 test/folder-holding-coverage-gst2497.test.ts
 test/folder-holding-page-gst2492.test.ts
 test/forecast-journal.test.ts
+test/foreign-database-refusal-12629.test.ts
 test/forget-door-landed-gst2517.test.ts
 test/forget-one-id-9738.test.ts
 test/frontmatter-reserved-keys-6454.test.ts
@@ -780,6 +785,7 @@ test/managed-sync-stale-group-head.test.ts
 test/mcp-sources-not-readable.test.ts
 test/member-forget-refusal-9101.test.ts
 test/member-read-access.test.ts
+test/memory-moment/silent-wire-and-standing-rules.test.ts
 test/migration-0-53-host-move-7900.test.ts
 test/migration-managed-read-indexes.test.ts
 test/migration-persistence-foreground-committed-index.test.ts
@@ -788,6 +794,7 @@ test/migration-persistence-request-slug-index.test.ts
 test/migration-persistence-request-window-indexes.test.ts
 test/mirror-keep-deleted.test.ts
 test/mirror-readonly-write-through-7098.test.ts
+test/mount-init-safety-wave.serial.test.ts
 test/moved-pages-gst2584.test.ts
 test/n3-sql-move-parity.test.ts
 test/notifier-passed-freshness-marker-7941.test.ts
@@ -983,6 +990,7 @@ test/persistence-uncommitted-precheck.test.ts
 test/persistence-write-interrupted.test.ts
 test/persistence-write-stall.test.ts
 test/persistence-writer-fences.test.ts
+test/pglite-leftover-proof-12630.test.ts
 test/physical-root-birth-tolerance-6501.test.ts
 test/physical-root-container-copy.test.ts
 test/physical-root-copied-brain-fix-7671.test.ts
@@ -1053,6 +1061,7 @@ test/remember-batch-entity-7432.test.ts
 test/remember-cross-entity-duplicate-11411.test.ts
 test/remember-holding-trust-marker-10286.test.ts
 test/remember-pageless-entity-gst2446.test.ts
+test/remember-refresh-syncing-diagnosis.test.ts
 test/remember-restated-private-2875.test.ts
 test/remember-segmented-entity-9213.test.ts
 test/remember-share-gst2243.test.ts
@@ -1118,6 +1127,7 @@ test/search-transcript-quote-legacy-claim.test.ts
 test/search-transcript-quote-tiers.test.ts
 test/search-transcript-quote.test.ts
 test/search-vector-scope-parity.test.ts
+test/search/keyword-title-prefix-and-as-isolation.test.ts
 test/search/page-rank-cut.test.ts
 test/search/rebuild-progress-queue-first-10367.test.ts
 test/search/rebuild-progress-steady-state.test.ts
