@@ -138,6 +138,7 @@ test/declared-lineage-visibility.test.ts
 test/dedupe-collapse.test.ts
 test/degraded-engine-recovered-surface-9224.test.ts
 test/delta-beliefs-link-context-2957.test.ts
+test/derived-facts-schema-foundation.test.ts
 test/derived-link-reconciliation.test.ts
 test/derived-origin-carry-managed.test.ts
 test/derived-origin-carry-private.test.ts
@@ -487,6 +488,7 @@ test/fact-fence-adoption-exits.test.ts
 test/fact-fingerprint-corpus.test.ts
 test/fact-purge-lookup-timeout-6511.test.ts
 test/fact-reads-page-access.test.ts
+test/facts-absorb-defer-contention-6991.test.ts
 test/facts-absorb-destination-doctor-6991.test.ts
 test/facts-absorb-stalled-receipt-7439.test.ts
 test/facts-embedding-refusal-heal-8526.test.ts
@@ -497,6 +499,7 @@ test/facts-insert-guards-7105.test.ts
 test/facts-multi-fence-safety-11003.test.ts
 test/facts-publication-large-fence-6898.test.ts
 test/facts-relink-owner-gst3216.test.ts
+test/facts-stranded-recovery-6991.test.ts
 test/facts-subject-infer-10895.test.ts
 test/facts-subject-infer-7405.test.ts
 test/facts-unknown-event-date-10288.test.ts
@@ -604,6 +607,7 @@ test/ingest-capture-keeps-readers.test.ts
 test/ingest-log-validation-and-read-guard.test.ts
 test/ingest-pages-updated-validation.test.ts
 test/init-cold-home-embedding.test.ts
+test/integration/multi-harness/continuity-phase-a.test.ts
 test/jobs-cli-arg-safety-wave.test.ts
 test/jobs-cli-arg-safety.serial.test.ts
 test/keyword-statement-timeout-knob-6495.test.ts
@@ -785,6 +789,9 @@ test/managed-sync-stale-group-head.test.ts
 test/mcp-sources-not-readable.test.ts
 test/member-forget-refusal-9101.test.ts
 test/member-read-access.test.ts
+test/memory-moment/scoped-corrections-draft-only.test.ts
+test/memory-moment/scoped-corrections-shadow.test.ts
+test/memory-moment/scoped-corrections-v2.test.ts
 test/memory-moment/silent-wire-and-standing-rules.test.ts
 test/migration-0-53-host-move-7900.test.ts
 test/migration-managed-read-indexes.test.ts
@@ -794,7 +801,7 @@ test/migration-persistence-request-slug-index.test.ts
 test/migration-persistence-request-window-indexes.test.ts
 test/mirror-keep-deleted.test.ts
 test/mirror-readonly-write-through-7098.test.ts
-test/mount-init-safety-wave.serial.test.ts
+test/mount-init-safety-wave-part3.serial.test.ts
 test/moved-pages-gst2584.test.ts
 test/n3-sql-move-parity.test.ts
 test/notifier-passed-freshness-marker-7941.test.ts
@@ -991,6 +998,7 @@ test/persistence-write-interrupted.test.ts
 test/persistence-write-stall.test.ts
 test/persistence-writer-fences.test.ts
 test/pglite-leftover-proof-12630.test.ts
+test/pglite-timestamptz-utc-binding.test.ts
 test/physical-root-birth-tolerance-6501.test.ts
 test/physical-root-container-copy.test.ts
 test/physical-root-copied-brain-fix-7671.test.ts
@@ -1058,6 +1066,7 @@ test/refresh-write-barrier.test.ts
 test/refuse-lowering-10859.test.ts
 test/remediation-manual-only.test.ts
 test/remember-batch-entity-7432.test.ts
+test/remember-companion-worktree-drift.test.ts
 test/remember-cross-entity-duplicate-11411.test.ts
 test/remember-holding-trust-marker-10286.test.ts
 test/remember-pageless-entity-gst2446.test.ts

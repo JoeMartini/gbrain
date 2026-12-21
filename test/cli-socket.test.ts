@@ -79,7 +79,7 @@ function homeWithConfig(name: string, body = '{"engine":"postgres"}'): { dir: st
  * by prefix only where no member reads; anything else is named.
  */
 const NOT_READ_BEHAVIOR_PREFIXES = [
-  'GBRAIN_ALLOW', 'GBRAIN_AUTOPILOT_', 'GBRAIN_BACKUP_', 'GBRAIN_BULK', 'GBRAIN_CLAUDE_CLI_', 'GBRAIN_CLAW_', 'GBRAIN_CONNECTOR',
+  'GBRAIN_ALLOW', 'GBRAIN_AUTOPILOT_', 'GBRAIN_BACKUP_', 'GBRAIN_BULK', 'GBRAIN_CLAUDE_CLI_', 'GBRAIN_CLAW_', 'GBRAIN_CONNECTOR', 'GBRAIN_CRED',
   'GBRAIN_CYCLE_', 'GBRAIN_DOCTOR_', 'GBRAIN_DREAM', 'GBRAIN_DRIFT_', 'GBRAIN_EMBED_', 'GBRAIN_EXTRACT', 'GBRAIN_FENCE_', 'GBRAIN_FORCE_',
   'GBRAIN_GIT', 'GBRAIN_GRADUATION_', 'GBRAIN_HOOK', 'GBRAIN_HTTP_', 'GBRAIN_JOB_', 'GBRAIN_LINK_RESOLUTION_', 'GBRAIN_LOCK_', 'GBRAIN_MIGRATE_',
   'GBRAIN_MINION', 'GBRAIN_NO_', 'GBRAIN_NOTIFIER', 'GBRAIN_NTB_', 'GBRAIN_OAUTH_', 'GBRAIN_PACE', 'GBRAIN_PG_', 'GBRAIN_PGLITE_', 'GBRAIN_POOL_',
@@ -142,6 +142,8 @@ const NOT_READ_BEHAVIOR = new Set([
   'GBRAIN_CALLER_CWD', 'GBRAIN_LAUNCHER_ROOT',
   // Cross-process shared capacity-snapshot disk cache TTL (#11380): read on write/sync/status/metrics capacity paths, never on warm socket reads.
   'GBRAIN_CAPACITY_SHARED_TTL_MS',
+  // Opt-in Hermes Turn-1 continuity hook toggle for gbrain setup hermes (HARNESS-287038); never alters a warm socket read.
+  'GBRAIN_CONTINUITY_HERMES_HOOK',
   // Bounded PGLite lock retry window for post-session transcripts archive run against an exiting stdio serve (GST-6295); never alters a socket read.
   'GBRAIN_SERVE_TEARDOWN_WAIT_MS',
   // Opt-in external OIDC resource-server configuration for HTTP /mcp (GST-6451); never alters a local CLI socket read.
