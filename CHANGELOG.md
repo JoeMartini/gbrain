@@ -10,6 +10,214 @@ credits are retained; no result has been reassigned to another provider. Origina
 identifiers and attribution are available in the pre-removal Git revision
 `6040075c6cb95be5881cc2e1b76ef7d71f4e5d29` (retained on 2026-09-23).
 
+## [0.60.880.0] - 2026-12-21
+
+**Durable derived-state fact extraction core runtime that survives queue wipes, worker crashes, and managed authority checks without re-extracting grandfathered pages.**
+
+**Re-chunk eligible pages from canonical database state during a `chunkerStamp()` upgrade sync instead of running a destructive full disk re-import.**
+
+**Rewrite colliding incoming superseded-by references when restoring privacy-hidden fact rows.**
+
+<!-- behavior-change: lint_fence_preservation_and_classic_scope_13005 -->
+**Stop default-ON `lint --fix` from deleting closing Markdown code fences, collapsing blank lines inside code blocks, miscounting unfixable frontmatter issues, or rewriting out-of-scope files during classic-brain cycles and Minion jobs.**
+
+**Stop phantom redirects from resurrecting deleted or moved canonical files or folding facts from missing stub files.**
+
+**Scope pregate lane selection for rust-next.yml so unrelated pull requests skip macOS rust-next checks.**
+
+**Preserve independent link_type and link_source selectors on remove_link and reject empty or null destructive optional parameters (#13044).**
+
+**Restore compatibility for trailing `--json` after `-- <arg>` across CLI operations and update `write-request --help` and `cold-start` docs to place `--json` before `--`.**
+
+### Added
+- Unified transactional derived-coverage state machine (`src/core/engine-sql/derived-coverage-state.ts` and `src/core/engine-sql/derived-coverage.ts`) enforcing `pages FOR SHARE` to `page_extraction_state FOR UPDATE` lock order, monotonic pipeline versions, revision and attempt fencing, and Cut C dispatch preservation.
+- Durable fact-extraction reconciliation (`src/core/facts/durable-coverage.ts`) wired across publication effects, facts backstop, on-demand facts drain and cycle drain, operator retry reset, and `gbrain doctor` health checks.
+- Dual-engine PGLite and PostgreSQL 16 suites (`test/derived-facts-coverage-state.test.ts` and `test/derived-facts-queue-loss.test.ts`) covering on-demand queue-loss survival, 100-page upgrade grandfathering with zero provider calls, Cut C per-item batch reconciliation, and state-machine invariants.
+
+- Add the opt-in pure-safe Rust storage contract and write-ahead log crates (`gbrain-contract` and `gbrain-wal`) under `rust-next/stage1-integrated/`, excluded from `rust-next/Cargo.toml` so default PGLite and PostgreSQL builds are unaffected.
+- Add path-scoped `.github/workflows/rust-next.yml` validating pure-safe `#![forbid(unsafe_code)]` builds, Clippy (`-D warnings`), Linux x86_64 `strace` syscall durability checks, and `macos-26` arm64 `F_FULLFSYNC` file and directory durability proofs.
+
+### Fixed
+- Release write-receipt compaction authority guards for soft-deleted pages and share the exclusion predicate across housekeeping queries.
+- Add rolling-upgrade fallback when `watermark_updated_at` is absent during pre-migration watermark writes, and reset process-owned coverage leases on engine graduation.
+- Preserve authorized fact extraction across non-body writes when the extractable body hash or body generation matches, unify unmanaged `pending_revision` and managed `authority_revision` lease checks, and settle or park unleased Cut C rows on terminal reconcile skips without starving healthy due pages.
+
+- Replaced the `performFullSync` fallback in the classic sync `chunker_version` gate when `lastCommit === headCommit` with a canonical-database re-chunk pass (`src/commands/sync/rechunk.ts`) that rebuilds and re-seals eligible inline markdown, code, and segmented pages directly from stored database state while preserving unchanged chunk embeddings.
+- Preserved database-only body edits, frontmatter-only database edits (including title, tags, custom fields, and `visibility` settings), and `page_versions` history without re-reading disk files or writing new revisions during a chunker-stamp upgrade sync.
+- Prevented chunker-stamp upgrade syncs from soft-deleting committed pages absent from the working tree (uncommitted deletes or sparse checkouts) and prevented uncommitted `git mv` state from deleting the original slug or importing the uncommitted destination.
+- Re-chunked and re-sealed held pages from their canonical database rows during chunker-stamp upgrades so held pages remain fresh and searchable without clearing active holds or importing invalid working-tree files.
+
+- Rewrote incoming `superseded by #N` references in `restoreHiddenFactRows` to the newly assigned row number whenever an incoming fact row collides with a privacy-hidden or held row and is renumbered, matching `parseSupersededByFromContext` semantics and preserving genuinely pre-existing stored links by `(rowNum, claim)` identity (#13068, contributed by @alanshurafa).
+
+- Restricted whole-document Markdown wrapper fence detection and unwrapping in `src/commands/lint.ts` and `src/commands/lint-fences.ts` (`lintContent` / `fixContent`) to balanced CommonMark outer wrappers that open the document and remain open through the final closing fence (supporting CRLF, 4+ backticks, and tilde fences), preventing `fixContent` from deleting the closing fence of a normal trailing code block, unwrapping across two separate code blocks, or collapsing blank lines inside fenced code blocks. Reported by @DaCal90 (#13005).
+- Separated frontmatter validation rules (`frontmatter-missing-close`, `frontmatter-null-bytes`, `frontmatter-nested-quotes`) from `lint --fix` fixability so frontmatter-only pages are no longer routed into `fixContent`, mutated, committed, or falsely counted toward `total_fixed`, and mixed pages count only the `llm-preamble` / `code-fence-wrap` fixes actually applied.
+- Extended DB-backed sync-scope filtering (`sync.exclude`, source `strategy` including `--strategy code`, `sync.metafile_pages`, and reserved `skills/` paths) to classic brains (including legacy `sync.repo_path`) across engine-backed callers (dream/autopilot cycle, Minion `lint`/`lint-fix` handlers, and `runLintCore({ engine })`), while applying `.gitignore` (including global `core.excludesFile`), Git submodule skipping, and `HARDENED_GIT_ARGS` across all directory lint walks including standalone `gbrain lint` (standalone CLI DB/mount scope follows in PR 2).
+- Hardened managed `lint --fix` under `sync.write_through=false` to run `fileMatchesSnapshot` unconditionally (refusing stale disk bytes with `file_database_drift`), reject interior symlinked directories and root-loop symlinks (including via outer root aliases), preserve `binding.state === 'active'` selection, and avoid initializing missing PGLite clusters during `resolveLintContentSanity`.
+
+- Held classic phantom redirects before materializing a missing canonical file whenever the canonical page records a checkout file (`source_path` or a `file://` `source_uri`), preventing uncommitted deletions or `git mv` renames from being resurrected or duplicated while preserving materialization for genuinely database-only canonical pages (#13020, contributed by @DaCal90).
+- Resolved classic stub paths through `resolvePageWriteTarget` and required a recorded stub file (`source_path` or `file://` `source_uri`) to be present and matching on disk before folding its facts into the canonical page, while keeping `replaceableFile` unchanged for unrelated callers.
+- Verified the stub page's canonical file target via `prepareFileTarget` before admission and inside `preparePhantomMerge` (with locked re-verification in `validate`) on managed brains so uncommitted stub deletions or renames fail closed instead of merging facts into the canonical page.
+
+- Scope `rust-next.yml/macos-26-arm64-fullfsync` and `rust-next.yml/linux-x86_64` in `.gstack/pregate.json` to `rust-next/stage1-integrated/**`, `rust-next/Cargo.toml`, and `.github/workflows/rust-next.yml` through `test/scripts/rust-next-workflow.test.ts` so unrelated pull requests skip extra remote `rust-next` dispatches while changes to those paths keep macOS 26 durability enforcement.
+
+- Added schema-level `strictOptional` metadata on `ParamDef` so `normalizeOptionalParams` preserves `""` and `null` and `findInvalidParam` rejects `null` on destructive optional selectors instead of coercing them to omitted.
+- Preserved `link_type` (omitted for all types, `""` for untyped edges only, or exact type) and `link_source` (omitted for any provenance, exact source, or `invalid_params` on `""`, whitespace, or `null`) across `validate-params`, `remove_link`, `prepareManualLinkMutation`, `assertRemovalAttributable`, and SQL/Rust engine boundaries so a narrow deletion never widens to delete unrelated typed edges, dated transitions, or `## Links` fence rows.
+- Marked `source_id` on `delete_page`, `entity_identity_unlink`, `code_traversal_cache_clear`, and `delete_skill`, plus `source_id`, `about`, and `role` on `household_replace`, as `strictOptional` with matching direct-handler null checks, while keeping read-operation absent-idiom normalization unchanged.
+
+<!-- behavior-change: strict_optional_destructive_selectors_13044 -->
+
+- Accepted trailing `--json` (`--json`, `--json=true`, `--json=false`, and `--json true|false`) in `parseOpArgs` and `gbrain recall` only after all declared positional slots following `--` are filled, restoring receipt polling with `gbrain write-request [--brain <name>] -- <request_id> --json` and `gbrain whois -- "<email>" --json` while keeping literal values like `gbrain search -- --json` and rejecting genuine extra positional arguments with `invalid_params`.
+- Extended `jsonRequested` and shared-op error writers to recognize trailing `--json` after filled post-`--` positional slots so errors such as `not_found` and `invalid_params` emit valid Agent Operator v1 JSON envelopes on stdout while open positional slots, zero-positional commands, and variadic commands keep `--json` literal.
+- Updated `gbrain write-request --help` and `skills/cold-start/hardening.md` so canonical usage places `[--json]` before `--`.
+
+## [0.60.879.0] - 2026-12-21
+
+**Inherit pinned date bounds across keyword search cursors, hide OAuth-only agent-job tools from stdio catalogs without an agent grant, and return `page_revision` when `remember` appends to an entity page.**
+
+**Prevent sync, sources restore, and managed reclone from deleting user directories after sources set-path or managed rebind.**
+
+<!-- behavior-change: managed_clone_ownership_containment_13013 -->
+
+**Preserve committed sparse skip-worktree and symlinked pages, holds, and saved links across full sync, doctor scans, renames, and filesystem link extraction (#13029, #13032).**
+
+<!-- behavior-change: sync_full_preserve_sparse_symlink_13029 -->
+
+**Prevent sole non-default source auto-routing from hijacking unqualified writes into personal or shared skill stores and other auxiliary sources.**
+
+### Fixed
+
+- Inherited pinned `since` and `until` bounds from verified `d1.` keyword search cursors when follow-up calls omit them or repeat the same relative duration, while continuing to reject conflicting explicit dates, changed relative durations, non-ISO or forged cursor payloads, and legacy bound-less cursors.
+- Hid `submit_agent` and `get_agent_job` from MCP stdio `tools/list`, `request_tools` discovery, hidden-tool widen hints, and unknown-tool suggestions when the session carries no `agent` scope grant while leaving HTTP OAuth agent-job listing and dispatch unchanged.
+- Populated `page_revision` on committed, replayed, and batch `remember` receipts whenever a fact appends to an entity page's `## Facts` fence, keeping QM memory-provider contracts unchanged.
+
+- Cleared `config.managed_clone` (and stale `gh_managed` / `g_managed` flags) across `gbrain sources set-path`, managed `rebind` (including symlink relocation), `sources add --path` attach, `sources set-path --clear`, setup attach paths, and backup restore quarantine, and stopped stamping `managed_clone` on `sources add --url --clone-dir` targets outside GBrain's managed clones directory (#13013, contributed by @DaCal90).
+- Hardened `isOwnedClone`, `recloneIfMissing`, `removeSource`, and managed topology `reclone`/`recovery` with strict canonicalized containment inside `$GBRAIN_HOME/.gbrain/clones/` (rejecting external paths, sibling prefix collisions, `clones/.tmp`, clones root itself, and symlink escapes) so pre-existing upgraded brains carrying `managed_clone` enabled on user directories never delete or overwrite user files, while preserving read-only write guards on external URL clones via `url_clone` (#13013).
+
+- Full-sync reconcile now preserves and holds committed sparse `skip-worktree` pages, symlinked notes, non-regular files, and files inside symlinked ancestor directories instead of soft-deleting them on `gbrain sync --full`, unattended `chunker_version` upgrades, `--include-gitignored`, or history fallbacks (#13029).
+- Full-sync hold settlement now retains existing holds for unwalked sparse `skip-worktree` and symlinked paths (including monorepo `source-root` checkouts with `gitRoot` plumbing and non-ASCII UTF-8 paths via `core.quotepath=off` and `GIT_OPTIONAL_LOCKS=0`) so widening the sparse cone or replacing the symlink imports the file on the next sync (#13029).
+- `scanMissingRecordedFiles`, `absentRecordedFile`, and incremental sync's rename lane now share the same sparse and symlink classifier so `gbrain doctor` no longer advises detaching committed sparse or symlinked pages and renames of sparse or symlinked notes hold cleanly without `SYMLINK_NOT_ALLOWED` failures (#13029).
+- Filesystem-backed link extraction (`gbrain sync`, `gbrain extract links --source fs`, `extractForSlugs`, and `gbrain dream --phase extract`) now keeps off-disk sparse `skip-worktree` and held symlinked live pages in the link-target universe with their database `pages.type` seeded for pack-aware edge typing, keeps them out of readable on-disk paths so per-slug extractors never fail `ENOENT` or follow symlinks, and fails closed when Git cannot list index flags (#13032).
+
+- Excluded `personal_skills`, `shared_skills`, `storage_manifest`, connector archive sources (`google`, `github`, `meetings`, `slack`, `imessage`, `apple-contacts`, `published-works`), guest sources, and `qm_scope` sources from tier 5.5 (`sole_non_default`) across snapshot, live, and legacy resolver paths so bare CLI commands (`put`, `sync`, `dream --phase sync`) and unqualified local stdio MCP writes (`put_page`, `remember`, `add_timeline_entry`) stay on `'default'` instead of silently misrouting into auxiliary sources (#13025, contributed by @DaCal90).
+- Unified auxiliary-source classification behind `isAuxiliaryNonKnowledgeSourceConfig` across `pickSoleNonDefaultSource`, `sourceGuardBlocksWrite` (`seed_default` guard), and `noteSuppressedSourceFlip` while preserving explicit `--source` targeting, multi-source resolution, single-code-repo `code-*` and `sync` auto-routing, single-mirror `sync` auto-routing, and GST-7048 ambient duplicate-checkout protection.
+
+## [0.60.878.0] - 2026-12-21
+
+**Prevent silent attachment overwrites and row takeovers when uploading a reused filename after a page rename or soft delete.**
+
+<!-- behavior-change: timeline_omission_destructive_consent_13006 -->
+**Require explicit user confirmation for destructive drop_timeline retries on timeline_rows_would_be_removed refusals.**
+
+### Fixed
+
+- Added a shared ownership guard (`src/core/engine-sql/file-upload-guard.ts`) used by `file_upload`, `gbrain files upload`, and `gbrain files upload-raw` (both cloud and git-storage lanes) that refuses uploads targeting a `storage_path` owned by another page, another source, or a soft-deleted 72h-recoverable page before modifying storage, disk files, `.redirect.yaml` pointers, or the `files` table.
+- Blocked identical-bytes row stealing and false `already_exists` responses across `file_upload`, `gbrain files upload`, and `gbrain files upload-raw` (including explicit `--source` targets) while preserving legitimate same-page re-uploads and replacements.
+- Enforced exclusive create-if-absent writes (`exclusive: true` on local, S3, and Supabase storage adapters, plus hardlink-based atomic exclusive copy in `atomicCopyFileSync`) for keys not already owned by the target page, backed by a conditional `ON CONFLICT (storage_path) DO UPDATE ... WHERE` guard so concurrent uploads cannot clobber another page's bytes or steal its row.
+- Added dual-backend PGLite and Postgres regression coverage across `file_upload`, `gbrain files upload`, `gbrain files upload-raw`, soft-deleted pages, identical-bytes uploads, and concurrent exclusive writes (#12988).
+
+- Marked the `fix.then` retry on `timeline_rows_would_be_removed` refusals with destructive consent and `ask_user`, added a concrete `user_message` naming the affected row count and date range without exposing timeline text, and pinned `expected_revision` (falling back to `inputs` when unavailable) so agents never auto-run `drop_timeline` deletes and post-approval retries do not fail with `revision_required`. Contributed by @DaCal90 and @Masashi-Ono0611.
+- Persisted bounded `timeline_rows_would_be_removed` metadata (count, date bounds, and optional revision UUID with zero user content) across preparation-time refusals in `coordinator.ts` and restored the full `ask_user` fix in `service.ts` for concurrent `put_page` and `put_pages` races as well as legacy receipts.
+
+## [0.60.877.0] - 2026-12-21
+
+**Wire continuity HTTP bridge endpoints for live multi-harness handoffs and make Hermes Turn-1 continuity hooks default-ON.**
+
+**Enable bounded concurrent Postgres vector fallback admission and adaptive speculative-walk cooldown by default with explicit opt-out.**
+
+**Suppress weak title-only similar-page advisories for recurring chronological and template page types.**
+
+**Fix permanent preview mismatch errors when acknowledging flagged pages or facts that carry multiple write-gate receipts across numeric digit boundaries.**
+
+### Added
+- Added `POST /admin/api/v1/continuity/action_propose` and `GET /admin/api/v1/continuity/worker_context` under `requireAdmin` with byte-identical silent wire envelopes on unauthorized or out-of-scope reads.
+- Added a dedicated session-keyed continuity rate limiter (`600/min`) in `serve-http-admin-limits.ts` so multi-harness control-plane traffic never throttles or starves OAuth connection endpoints.
+
+### Fixed
+- Aligned `computeAudienceSha256` with the canonical comma-joined sorted audience specification so `effect_slot` digests match across HTTP bridge consumers.
+- Honored optional `approval_expires_at` clamping and past-expiry rejection (`410 APPROVAL_EXPIRED`) on `approveAction`.
+- Enabled the continuity-aware Hermes `pre_llm_call` Turn-1 hook by default in `gbrain setup hermes` on both fresh and upgraded installs without requiring manual flags.
+
+- Enabled per-engine bounded concurrent Postgres vector fallback admission and adaptive speculative-walk cooldown by default on fresh and upgraded Postgres installs to stop cold-cache and IOPS-saturated searches from thrashing the database on concurrent fallback scans.
+- Bounded speculative HNSW walks to an 8 s walk budget with an automatic 15 s cooldown after cancel overruns or timeout bursts; serialized post-timeout and pressure fallback pools receive a fresh 8 s execution budget once admitted so walk overruns or FIFO queue waits do not starve slow fallback scans, isolated non-pressure walk timeouts still preserve pool widening and selective exact fallback, and any underfilled or shed fallback explicitly discloses degraded coverage instead of failing silently.
+- Added explicit opt-out via `gbrain config set search.vector_bounded_fallback off` (re-enable with `on` or `gbrain config unset search.vector_bounded_fallback`, taking effect immediately in the writing process and within 15 s in other processes), excluded from `gbrain search modes --reset` and `gbrain doctor` search-mode drift checks.
+
+- Skipped tier-4 `similar_title` matching in `put_page.similar_pages` for recurring chronological and template page types (`report`, `relay-conversation`, `conversation`, `source`, `meeting`, `daily`, `weekly`, chat and mail streams, `gbrain report` notes carrying `report_type`, and `unify-types` retyped recurring notes carrying `legacy_type`), eliminating repetitive advisory noise on dated entries while keeping `TITLE_SIMILARITY_FLOOR` at `0.55`.
+- Preserved stronger structural matches (`exact_title`, `alias`, and `same_name_other_directory`) on all page types and kept all four tiers active for durable entity and knowledge duplicates (`person`, `company`, `project`, `topic`, `concept`, and ordinary notes).
+- Hardened `findSimilarPages` and `similarPagesAdvisory` to fail closed when `excludePrivate` or `remote` is omitted and to keep `readable_by` member-access checks enforced for remote callers even when `search.remote_private_pages` is relaxed.
+
+- Qualified `write_gate_receipts.id` in the `ORDER BY` clauses of `activeFlagReceipts` and `applyAcknowledgeTarget` so PostgreSQL and PGLite sort receipts numerically by `BIGSERIAL` primary key rather than lexicographically by the `id::text` output alias, preventing permanent `preview_changed` refusals on multi-receipt `gbrain trust acknowledge` targets whose receipt IDs cross decimal digit boundaries (#12959, #12961, contributed by @thebergerking91 and @Masashi-Ono0611).
+
+## [0.60.876.0] - 2026-12-21
+
+<!-- behavior-change: beliefs_replay_purges_from_url_env_12953 -->
+**Fix Postgres purge replay from a pre-restore database URL so erased pages stay erased after point-in-time recovery.**
+
+**Exclude generated behavior-change prose from the legacy singleton connection guard.**
+
+**Remove the forced 10-improvement quota from cross-modal eval prompts so judges report zero, one, or several genuine findings without padding.**
+
+**Isolate process-wide facts drain notices across test files in parallel unit shards.**
+
+### Fixed
+- Opened an isolated single-connection Postgres pool in `gbrain beliefs replay-purges --from-url-env` so reading tombstones from the pre-restore database no longer joins the restored database's module singleton, closed that auxiliary pool on both success and failure, and rejected `--from-url-env` URLs (including aliased URLs) that resolve to the active restored target database itself with a redacted error. Reported by @oakleaf.
+- Made Postgres module-singleton `db.connect()` fail closed with a redacted `database_url_mismatch` error whenever a caller explicitly passes a different `database_url` than the active or in-flight singleton, and deferred saving `_savedConfig` in `PostgresEngine.connect()` until connection succeeds so silent wrong-database reads cannot recur. Embedders opening multiple Postgres databases concurrently in one process must pass `poolSize` to `PostgresEngine.connect()` for an isolated pool.
+- Added safe operator recovery and verification instructions in `docs/guides/troubleshooting.md#beliefs-replay-purges-from-url-env` for Postgres point-in-time restores previously run on versions before the first fixed release (including `v0.60.875.0` and earlier).
+
+- Excluded `src/core/behavior-changes.generated.ts` from `scripts/check-no-legacy-getconnection.sh` because it is strictly static release-notice data verified by `scripts/build-behavior-changes.ts --check`, preventing prose mentioning `db.connect()` or `db.getConnection()` from failing release checks.
+- Added unit and guard self-test regression coverage confirming `src/core/behavior-changes.generated.ts` prose passes while non-generated `src/core/` and `src/commands/` singleton calls still fail.
+
+- Removed the hardcoded `list exactly 10 specific, actionable improvements` instruction and `"1. ..." ... "10. ..."` array template from `buildPrompt()` in `src/core/cross-modal-eval/runner.ts`, clarifying that `"improvements"` is a JSON array of zero or more concrete strings while preserving blocking score and evidence rules.
+- Updated `skills/skillify/SKILL.md` cycle guidance to apply concrete verified improvements (if any) instead of assuming ten improvements per pass, and regenerated `skills/skills.lock.json` and `skills/skills.lock.history.json`.
+- Updated the malformed-JSON nuclear fallback in `src/core/eval-shared/json-repair.ts` to preserve unnumbered improvement strings and explicit empty `"improvements": []` arrays instead of requiring numbered prefixes or inserting a placeholder string.
+- Added unit and end-to-end CLI tests verifying that zero, one, and several findings parse, validate, aggregate, and render cleanly with blocking evidence intact.
+
+- Reset process-wide facts drain notices via `__resetFactsDrainNoticesForTests()` in `afterEach` and `afterAll` hooks across every test file calling `runFactsDrain` or `runPhaseFactsDrain` so `facts_drain_first_run` cannot leak into subsequent shard tests.
+- Added defense-in-depth facts drain notice resets in `test/search/term-evidence.test.ts` without weakening its strict `_meta` assertions.
+- Extended `scripts/check-test-isolation.sh` rule R9 and added a static regression test verifying that every test file calling `runFactsDrain` or `runPhaseFactsDrain` resets drain notices in an `afterEach` or `afterAll` hook.
+
+## [0.60.875.0] - 2026-12-21
+
+**Keep paraphrased and non-lexical contradictory evidence when search tail trimming is enabled.**
+
+**Prevent multi-source commit-notifier head-of-line starvation, clear externally reconciled due states, and report stalled running syncs truthfully.**
+
+### Fixed
+- Guard `trimEvidenceTail` (`search.evidence_tail_trim`) against dropping lower-ranked conversation rows that carry zero-lexical-overlap contradictions, retractions, transitive supersession links, calibrated semantic similarity, or diverging facts anchored to higher-ranked evidence.
+- Preserve existing top-3 protection, non-conversation retention, score-threshold trimming, explicit `token_budget` / `budget_tokens` and `search.return_budget_*` caps, same-day exact verbatim echo filtering, and fail-closed non-rescue for `injection_suspected` and `instruction_like` flagged rows.
+- Expose an optional `kept_by_semantic_guard` counter on `TailTrimMeta` when the non-lexical retention guard retains rows, keeping the serialized metadata shape unchanged when zero rows are guarded.
+
+- Added cooperative fair-slice preemption (`abortSync` / `yieldSignal`) in the single-slot commit notifier so a solo-started source yields at `sliceSeconds` when another source becomes due, preserving `maxConcurrent: 1`, `lastStartAt` fairness, and committed cursor progress.
+- Passed `deadlineAtMs` and `yieldSignal` through `startVerifiedDelegatedSync`, switched background notifier syncs off `followDrainLease` so external drain holders fail fast as `drain_lease_held` instead of trapping the notifier slot, and preserved interactive drain-lease following.
+- Reconciled stale `running`, `due`, and `retry` notifier rows to `idle` when another run or takeover already satisfied `last_commit` without discarding independent `full`/`pull` markers or newer commits.
+- Updated `readNotifierBlock` to inspect live drain-lease holder progress and durable notifier progress on `state='running'` rows so genuinely stalled runs report `stalled: true` with a fix while healthy long-running jobs and sources waiting for capacity stay non-stalled.
+
+## [0.60.874.0] - 2026-12-21
+
+**Default `memory_moment.correction_mode` to `draft_only` on eligible personal brains and inject pre-budget turn-context citations.**
+
+<!-- behavior-change: memory_moment_correction_mode_default_draft_only -->
+
+**Fix cross-source identity union on local unqualified federated link reads.**
+
+**Preserve managed-persistence `relative_path` bindings so disjoint sparse-sibling `gbrain git commit-push` works on monorepo brains.**
+
+### Changed
+- Change `DEFAULT_CORRECTION_MODE` from `off` to `draft_only` so eligible personal brains on fresh and upgraded installs enforce owner-confirmed scoped corrections automatically while keeping zero-rule brains a silent no-op and honoring explicit `off` or `shadow` overrides.
+- Restrict hot-memory `rule_meta:v1` suppression to personal brains in `draft_only` mode so shared or team brains (`brain.audience`) keep existing hot-memory behavior intact.
+- Wire owner-direct turn-context citation assembly (`draft-only-citation.ts`) with pre-budget byte reservation directly beneath `TURN_CONTEXT_ENVELOPE`, zero-rule short-circuiting (`skip_tenancy_when_no_rules`), and live `ownerSession` forwarding from `assembleScopedTurn`.
+
+### Fixed
+- Allow wildcard `action_class === '*'` single-target send rules with an explicit send signal to narrow matching outbound sends in `draft-only-narrow.ts`, and forward caller `now` timestamps from `hook-serve.ts` into `resolveOwnerDirectRules`.
+- Bump OpenClaw skill-resolver plugin code version to 20 so hosts upgrade to the updated `policyGuard` (using `guardAgentIdOf` with consistent bare-`main` resolution, omitting fabricated `agent_id` on unprefixed keys, and placing conflicting `event.sessionKey` first in a 9-slot `lineage_keys` cap), reject flag-only values on `gbrain config set memory_moment.correction_mode`, and update the outdated OpenClaw plugin doctor message.
+
+- Hardened continuity action admission and admin defaults by scoping owner deny checks across combined, intent-kind, and channel classes, auto-invalidating never-dispatched approved intents on claim invariant failures to prevent effect-slot wedging, defaulting omitted HTTP admin `owner_id` values to the configured `access.owner_member` identity, and enforcing lease-epoch, claim-attempt, and stale claim-token guards when settling `uncertain_reconciling` intents.
+
+- Local unqualified federated `get_links` and `get_backlinks` reads now run `unionLinksAcrossIdentity` once across the full resolved federated source scope instead of per-source scalar reads, restoring cross-source co-member edge union when `entity_identity.union` is enabled while keeping non-federated and archived sources excluded.
+- Fail closed in `readLinkEdges`, `listEntityIdentities`, and `unionLinksAcrossIdentity` when an empty source allowlist (`allowedSources: []`) is passed without a scalar source id.
+- Include `origin_source_id`, `origin_slug`, and `origin_field` in the `unionLinksAcrossIdentity` deduplication key so distinct link origins are preserved.
+
+- **Managed-persistence dual-root monorepo support in `gbrain git commit-push`** — Propagated `relative_path` from `persistence_source_bindings` through `listManagedRootBindings()`, `canonicalManagedRoots()`, and `registeredManagedRootRecords()` (aggregating multi-source `relative_paths` fail-closed when multiple sources share one worktree root), preserved existing wider protection during uncommitted SQL transactions so rolled-back or crashed rebinds cannot narrow on-disk scope before commit, and added zero-reconfiguration upgrade compatibility that automatically refreshes legacy `managed-roots/*.json` records from the local brain once to verify the complete binding snapshot before admitting disjoint sibling operations (failing closed if the brain cannot confirm or if any whole-repo source exists). Whole-repo sources, mixed root+subdir layouts, offline/unverified legacy records, ambient working-directory runs, `--pending`, nested or enclosing clones, and every named, renamed, or unpushed touch to any protected brain subtree continue to fail closed with `checkout_not_a_source`.
+
 ## [0.60.873.0] - 2026-12-20
 
 **Add migration v358 expanding `page_extraction_state` for durable derived-state coverage and protecting uncovered write-receipt authority snapshots from compaction.**
