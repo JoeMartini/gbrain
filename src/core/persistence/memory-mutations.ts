@@ -312,8 +312,11 @@ export async function submitRememberMutation(ctx: OperationContext, params: Reco
   if (!source || source.archived) throw sourceInactive(sourceId);
   assertStorageSourceWriter(ctx, sourceId, source.role, {});
   await refuseGuestSourceWrite(ctx.engine, sourceId, () => Promise.resolve(principal), 'remember');
-  const { parseTtlParam } = await import('../ops/facts.ts');
-  const validUntil = parseTtlParam(p.ttl);
+  const [{ parseTtlParam }, { assertTtlAfterValidFrom }] = await Promise.all([
+    import('../ops/facts.ts'),
+    import('../facts/ttl-parse.ts'),
+  ]);
+  const validUntil = assertTtlAfterValidFrom(parseTtlParam(p.ttl), p.valid_from, verbError);
   const entity = typeof p.entity === 'string' && !isNullLikeEntity(p.entity) ? p.entity.trim() : null;
   const resolved = entity ? await resolveRememberEntity(ctx, sourceId, entity) : null;
   // GST-359 C2: a remote member's fact is private, on its member page, and never inferred onto another page.
@@ -513,14 +516,15 @@ function withRememberTarget<T>(row: WriteRequest, reply: () => T): T {
  * not written yet); a folder-less one must resolve to exactly one readable
  * entity page by identity evidence, else the call is refused with the pages
  * it could mean instead of keying the fact under a bare slug no page carries.
- * A name no page resembles keeps its slugified key, as a fact about an entity
- * with no page yet always has.
+ * `./notes.md` has no folder either. A name no page resembles keeps its
+ * slugified key, as a fact about an entity with no page yet always has.
  */
-async function resolveRememberEntity(ctx: OperationContext, sourceId: string, entity: string): Promise<{ slug: string }> {
+async function resolveRememberEntity(ctx: OperationContext, sourceId: string, given: string): Promise<{ slug: string }> {
+  const entity = given.trim().replace(/^(?:\.?\/)+(?=[^\s/]+\.mdx?$)/i, '');
   const { entityReferenceCandidates, resolveEntitySlugWithSource, resolveStrictEntityReference } = await import('../entities/resolve.ts');
   if (entity.includes('/')) return (await resolveEntitySlugWithSource(ctx.engine, sourceId, entity))!;
   const excludePrivate = await resolveExcludePrivatePages(ctx.engine, ctx.remote);
-  const strict = await resolveStrictEntityReference(ctx.engine, sourceId, entity, { sameName: true, excludePrivate, forCaller: true });
+  const strict = await resolveStrictEntityReference(ctx.engine, sourceId, entity, { sameName: true, excludePrivate, forCaller: true, wholeWordBasename: true });
   if (strict.slug !== null) return { slug: strict.slug };
   const candidates = await entityReferenceCandidates(ctx.engine, sourceId, entity, { excludePrivate, forCaller: true });
   if (strict.miss === 'no_page' && !candidates.length) {
