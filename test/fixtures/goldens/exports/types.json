@@ -1303,6 +1303,7 @@
       {
         "kind": "interface",
         "members": [
+          "archived_page_count: number",
           "chunk_count: number",
           "embedded_count: number",
           "link_count: number",
@@ -1525,7 +1526,7 @@
         "kind": "variable",
         "name": "DEGRADED_REASONS",
         "signature": [
-          "readonly [\"no_provider\", \"provider_error\", \"timeout\", \"variant_embed_failed\", \"original_embed_failed\", \"first_result_truncated\", \"no_key\", \"empty_result_set\", \"malformed_shape\", \"budget\", \"rate_limited\", \"unreachable\", \"auth\", \"candidate_budget\", \"bounds_exceeded\", \"iterative_scan_unavailable\", \"egress_denied\", \"embedding_disabled\", \"skipped_after_timeout\"]"
+          "readonly [\"no_provider\", \"paid_calls_off\", \"provider_error\", \"timeout\", \"variant_embed_failed\", \"original_embed_failed\", \"first_result_truncated\", \"no_key\", \"empty_result_set\", \"malformed_shape\", \"budget\", \"rate_limited\", \"unreachable\", \"auth\", \"candidate_budget\", \"bounds_exceeded\", \"iterative_scan_unavailable\", \"egress_denied\", \"embedding_disabled\", \"skipped_after_timeout\"]"
         ]
       },
       {
@@ -1539,7 +1540,7 @@
         "kind": "type",
         "name": "DegradedReason",
         "signature": [
-          "\"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\""
+          "\"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\""
         ]
       },
       {
@@ -1552,7 +1553,7 @@
       {
         "kind": "interface",
         "members": [
-          "reason?: \"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\" | undefined",
+          "reason?: \"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\" | undefined",
           "stage: \"budget_dropped_all\" | \"budget_truncated\" | \"cache_prestamp\" | \"contested_unavailable\" | \"embed_timeout\" | \"embed_unavailable\" | \"entity_lookup_failed\" | \"expansion_failed\" | \"expansion_partial\" | \"fact_observed_date_unavailable\" | \"facts_history_unavailable\" | \"keyword_arm_failed\" | \"keyword_candidates_incomplete\" | \"keyword_count_unavailable\" | \"keyword_relaxed_carried\" | \"keyword_zero\" | \"projection_by_design\" | \"projection_pending\" | \"projection_status_unknown\" | \"rerank_failed\" | \"rerank_passthrough\" | \"reranker_skipped\" | \"rescore_skipped\" | \"safe_index_pending\" | \"saved_facts_withheld\" | \"steps_failed\" | \"steps_incomplete\" | \"supersede_chain_truncated\" | \"supersede_check_failed\" | \"title_arm_failed\" | \"vector_arm_failed\" | \"vector_candidates_incomplete\""
         ],
         "name": "DegradedStageEntry"
@@ -1635,6 +1636,7 @@
           "keyword_statement_timeout_ms?: number | undefined",
           "mounted?: boolean | undefined",
           "pglite_shared_buffers?: string | undefined",
+          "pglite_wal_repair?: boolean | undefined",
           "pool_max?: number | undefined"
         ],
         "name": "EngineConfig"
@@ -2022,7 +2024,7 @@
           "sourceIds?: string[] | undefined",
           "tag?: string | undefined",
           "type?: string | undefined",
-          "updatedAfterKeyset?: { updatedAt: string; slug: string; } | undefined",
+          "updatedAfterKeyset?: { updatedAt: string; slug: string; sourceId?: string; } | undefined",
           "updated_after?: string | undefined",
           "where?: FrontmatterWhere | undefined"
         ],
@@ -2859,6 +2861,7 @@
           "private keywordStatementTimeout",
           "private keywordStatementTimeoutSetting",
           "private keywordTimeouts",
+          "private leadingMinChunks",
           "private linkRead",
           "private onPoisoned",
           "private open",
@@ -8713,21 +8716,21 @@
         "kind": "variable",
         "name": "importFile",
         "signature": [
-          "(engine: BrainEngine, filePath: string, relativePath: string, opts?: { noEmbed?: boolean; inferFrontmatter?: boolean; sourceId?: string; forceRechunk?: boolean; activePack?: { page_types: ReadonlyArray<{ name: string; path_prefixes: ReadonlyArray<string>; aliases?: ReadonlyArray<string>; }>; }; firstCommitAt?: Date; history?: VersionHistory; bodyPolicy?: PageBodyPolicy; content_author?: string | null; text?: string; }) => Promise<ImportResult>"
+          "(engine: BrainEngine, filePath: string, relativePath: string, opts?: { noEmbed?: boolean; inferFrontmatter?: boolean; sourceId?: string; forceRechunk?: boolean; activePack?: { page_types: ReadonlyArray<{ name: string; path_prefixes: ReadonlyArray<string>; aliases?: ReadonlyArray<string>; }>; }; firstCommitAt?: Date; history?: VersionHistory; bodyPolicy?: PageBodyPolicy; content_author?: string | null; text?: string; beforeCommit?: (tx: BrainEngine, slug: string, unchanged?: boolean) => Promise<void>; }) => Promise<ImportResult>"
         ]
       },
       {
         "kind": "function",
         "name": "importFromContent",
         "signature": [
-          "(engine: BrainEngine, slug: string, content: string, opts?: { prepare?: (prepared: PreparedContentImport) => Promise<ImportResult>; screening?: boolean; history?: VersionHistory; coordinated?: boolean; boundedChunkWrites?: true; existingSnapshot?: PageSnapshot | null; prepareFrontmatter?: (page: ParsedPage) => void; replacesPage?: boolean; noEmbed?: boolean; sourceId?: string; filename?: string; sourcePath?: string; sourceRoot?: string; fileTimes?: { birthtime?: Date; mtime?: Date; firstCommit?: Date; }; forceRechunk?: boolean; activePack?: ParseOpts[\"activePack\"]; source_kind?: string | null; source_uri?: string | null; ingested_via?: string | null; keepIngestColumns?: boolean; content_author?: string | null; segmentedOwner?: SegmentedStagingOwner; reuseSegments?: SegmentedImport; remote?: boolean; restoreHeldRows?: boolean; ownerRemoteWriter?: boolean; preserveStoredFactsVerbatim?: boolean; householdOwner?: () => Promise<boolean>; preserveGateMarkers?: boolean; allowEmptyOverwrite?: boolean; overrideTier?: unknown; writeGate?: WriteGateInput; holdNoncanonicalPrivate?: boolean; beforeCommit?: (tx: BrainEngine, slug: string) => Promise<void>; expectedBaseRevision?: string | null; preserveDbOnlyFences?: boolean; onPostCommitEmbedding?: (complete: () => Promise<ImportEmbeddingResult>) => void; } & ImportFenceOptions) => Promise<ImportResult>"
+          "(engine: BrainEngine, slug: string, content: string, opts?: { prepare?: (prepared: PreparedContentImport) => Promise<ImportResult>; screening?: boolean; history?: VersionHistory; coordinated?: boolean; boundedChunkWrites?: true; existingSnapshot?: PageSnapshot | null; prepareFrontmatter?: (page: ParsedPage) => void; replacesPage?: boolean; noEmbed?: boolean; sourceId?: string; filename?: string; sourcePath?: string; sourceRoot?: string; fileTimes?: { birthtime?: Date; mtime?: Date; firstCommit?: Date; }; forceRechunk?: boolean; activePack?: ParseOpts[\"activePack\"]; source_kind?: string | null; source_uri?: string | null; ingested_via?: string | null; keepIngestColumns?: boolean; content_author?: string | null; segmentedOwner?: SegmentedStagingOwner; reuseSegments?: SegmentedImport; remote?: boolean; restoreHeldRows?: boolean; ownerRemoteWriter?: boolean; preserveStoredFactsVerbatim?: boolean; householdOwner?: () => Promise<boolean>; preserveGateMarkers?: boolean; allowEmptyOverwrite?: boolean; overrideTier?: unknown; writeGate?: WriteGateInput; holdNoncanonicalPrivate?: boolean; beforeCommit?: (tx: BrainEngine, slug: string, unchanged?: boolean) => Promise<void>; expectedBaseRevision?: string | null; preserveDbOnlyFences?: boolean; onPostCommitEmbedding?: (complete: () => Promise<ImportEmbeddingResult>) => void; } & ImportFenceOptions) => Promise<ImportResult>"
         ]
       },
       {
         "kind": "function",
         "name": "importFromFile",
         "signature": [
-          "(engine: BrainEngine, filePath: string, relativePath: string, opts?: { noEmbed?: boolean; inferFrontmatter?: boolean; sourceId?: string; forceRechunk?: boolean; activePack?: { page_types: ReadonlyArray<{ name: string; path_prefixes: ReadonlyArray<string>; aliases?: ReadonlyArray<string>; }>; }; firstCommitAt?: Date; history?: VersionHistory; bodyPolicy?: PageBodyPolicy; content_author?: string | null; text?: string; }) => Promise<ImportResult>"
+          "(engine: BrainEngine, filePath: string, relativePath: string, opts?: { noEmbed?: boolean; inferFrontmatter?: boolean; sourceId?: string; forceRechunk?: boolean; activePack?: { page_types: ReadonlyArray<{ name: string; path_prefixes: ReadonlyArray<string>; aliases?: ReadonlyArray<string>; }>; }; firstCommitAt?: Date; history?: VersionHistory; bodyPolicy?: PageBodyPolicy; content_author?: string | null; text?: string; beforeCommit?: (tx: BrainEngine, slug: string, unchanged?: boolean) => Promise<void>; }) => Promise<ImportResult>"
         ]
       },
       {
@@ -10470,6 +10473,7 @@
           "emitNotice?: ((n: Notice) => void) | undefined",
           "emitResponseMeta?: ((key: string, value: unknown) => void) | undefined",
           "emitToolTail?: ((tail: { text?: string; meta?: Record<string, unknown>; }) => void) | undefined",
+          "enforcedWriteMember?: string | undefined",
           "engine: BrainEngine",
           "explicitReadBinding?: ExplicitReadBinding | undefined",
           "guestChannels?: GuestChannels | undefined",
@@ -10484,6 +10488,7 @@
           "logger: Logger",
           "mcpCaller?: { client?: string; userAgent?: string; meta?: Record<string, unknown>; } | undefined",
           "notifyToolListChanged?: (() => Promise<void>) | undefined",
+          "refuseDuringRefresh?: boolean | undefined",
           "remote: boolean",
           "replayAuthority?: WriteAuthority | undefined",
           "resultRows?: \"full\" | \"lean\" | undefined",
@@ -12093,6 +12098,7 @@
       {
         "kind": "class",
         "members": [
+          "brainFolder?: string | undefined",
           "cause?: unknown",
           "message: string",
           "name: string",
@@ -12126,6 +12132,7 @@
       {
         "kind": "class",
         "members": [
+          "brainFolder?: string | undefined",
           "cause?: unknown",
           "message: string",
           "name: string",
@@ -12209,6 +12216,7 @@
       {
         "kind": "class",
         "members": [
+          "brainFolder?: string | undefined",
           "cause?: unknown",
           "message: string",
           "name: string",
@@ -12240,6 +12248,13 @@
         "name": "acquireLock",
         "signature": [
           "(dataDir: string | undefined, opts?: { timeoutMs?: number; signal?: AbortSignal; }) => Promise<LockHandle>"
+        ]
+      },
+      {
+        "kind": "function",
+        "name": "brainFolder",
+        "signature": [
+          "(path: string) => string | undefined"
         ]
       },
       {
@@ -13476,7 +13491,7 @@
           "block: { token_cap: number; tokenizer: string; }",
           "build: { args: string[]; rebuild_argv: string[] | null; ms: number; built_at: string; generation: number; }",
           "bundled_content_hash?: string | undefined",
-          "catalog: { name: string; catalog_hash: string; source: { kind: \"bundled\" | \"claude_plugins\" | \"dir\" | \"json\"; dirs?: string[]; stdin?: boolean; file?: string; snapshot?: \"source.json\"; bundled_skills?: number; claude_dir?: string; }; fingerprint_sha256: string | null; skill_count: number; skipped: SkippedSkill[]; scope: \"project\" | \"user\"; hints: \"names_only\" | \"shown\"; harness: string | null; routing: { file: string; rows: number; unmatched: number; stat: [string, number, number]; } | null; audiences?: 1; declared_jobs?: number; composes?: 1; }",
+          "catalog: { name: string; catalog_hash: string; source: { kind: \"bundled\" | \"claude_plugins\" | \"dir\" | \"json\"; dirs?: string[]; stdin?: boolean; file?: string; snapshot?: \"source.json\"; bundled_skills?: number; claude_dir?: string; }; fingerprint_sha256: string | null; skill_count: number; skipped: SkippedSkill[]; scope: \"project\" | \"user\"; hints: \"names_only\" | \"shown\"; harness: string | null; routing: { file: string; rows: number; unmatched: number; stat: [string, number, number]; } | null; audiences?: 1; lesson_policy?: 1; declared_jobs?: number; composes?: 1; applicability?: ApplicabilityReceipt; }",
           "gbrain_commit: string | null",
           "gbrain_version: string",
           "index: { file: \"index.bin\"; index_hash: string; size: number; n_terms: number; n_postings: number; truncated_skills: number; }",
@@ -13519,7 +13534,7 @@
         "kind": "type",
         "name": "CatalogTurnOptions",
         "signature": [
-          "{ audience?: \"others\" | \"owner\"; failOpen?: boolean; deadlineMs?: number; sessionTokenBudget?: number; loadHint?: string; readRoot?: string; pathRouted?: boolean; hidden?: readonly string[]; preloaded?: readonly string[]; namesOnly?: boolean; explainTarget?: string; router?: boolean | \"openclaw\"; offline?: boolean; verifyDigest?: boolean; env?: NodeJS.ProcessEnv; now?: (() => number) | undefined; beforeExpandCompose?: ((primaryId: string) => void) | undefined; }"
+          "{ audience?: \"others\" | \"owner\"; failOpen?: boolean; deadlineMs?: number; sessionTokenBudget?: number; loadHint?: string; readRoot?: string; pathRouted?: boolean; actorId?: string; callerScope?: CallerScope; revocations?: RevocationSnapshot; hidden?: readonly string[]; hostShadowed?: readonly string[]; hostShadowedReasons?: Readonly<Record<string, HostShadowedReason>>; preloaded?: readonly string[]; disabledClaudePlugins?: readonly string[]; namesOnly?: boolean; explainTarget?: string; router?: boolean | \"openclaw\"; offline?: boolean; verifyDigest?: boolean; env?: NodeJS.ProcessEnv; now?: (() => number) | undefined; applicabilityLayer?: (ApplicabilityMode | string); allowOptInHint?: boolean; confirmedRead?: boolean; confirmedSkills?: readonly string[]; beforeExpandCompose?: ((primaryId: string) => void) | undefined; }"
         ]
       },
       {
@@ -13548,6 +13563,7 @@
           "catalog: string | null",
           "deduped: boolean",
           "excluded: boolean",
+          "failure_mode?: { id: string; invariant: string; matched: string[]; } | undefined",
           "fields: Record<string, string[]>",
           "in_block: boolean",
           "indexed: boolean",
@@ -13556,7 +13572,8 @@
           "session: { turn: number; spent: number; budget: number; remaining: number; } | null",
           "skip_reason: string | null",
           "target: string",
-          "vector?: { cosine: number; floor: number; } | undefined"
+          "vector?: { cosine: number; floor: number; } | undefined",
+          "veto?: ApplicabilityVeto | undefined"
         ],
         "name": "Explain"
       },
@@ -13658,11 +13675,13 @@
           "catalog: string",
           "compose_mode?: \"optional\" | \"required\" | undefined",
           "composed_for?: string[] | undefined",
+          "hardening_docs?: string[] | undefined",
           "id: string",
           "match_strength: MatchStrength | \"composed\"",
           "name: string",
           "path?: string | undefined",
           "reason: string",
+          "rev?: string | undefined",
           "role?: string | undefined",
           "score: number",
           "sections?: string[] | undefined",
@@ -13675,8 +13694,15 @@
         "members": [
           "activated?: { ctx: string; ids: string[]; } | undefined",
           "activationOnly?: boolean | undefined",
+          "active_task?: ActiveTaskState | null | undefined",
+          "checks_resurfaced_inc?: number | undefined",
+          "checks_surfaced?: [string, string][] | undefined",
           "dep_suggested?: string[] | undefined",
+          "expected_active_task_rev?: number | undefined",
+          "forget_suggested?: string[] | undefined",
+          "hinted_set?: string | undefined",
           "history?: number | undefined",
+          "pending_task?: PendingTaskState | null | undefined",
           "picker_cache?: CacheReceipt | undefined",
           "reset: boolean",
           "resuggested: string[]",
@@ -13688,6 +13714,8 @@
       {
         "kind": "interface",
         "members": [
+          "active_task_ttl_ms?: number | undefined",
+          "actor_id?: string | undefined",
           "exclude?: string[] | undefined",
           "expected_catalog_hash?: string | undefined",
           "harness?: string | undefined",
@@ -13695,8 +13723,10 @@
           "min_match_strength?: MatchStrength | undefined",
           "previous_user_message?: string | undefined",
           "reset_session?: boolean | undefined",
+          "scheduled_resume?: boolean | undefined",
           "session_id?: string | undefined",
           "shadow?: boolean | undefined",
+          "task_lifecycle?: \"cancel\" | \"pause\" | \"retry\" | undefined",
           "top_gate?: number | undefined",
           "top_k?: number | undefined"
         ],
@@ -13705,6 +13735,7 @@
       {
         "kind": "interface",
         "members": [
+          "active_task?: ActiveTaskReport | undefined",
           "block: string",
           "block_reason: BlockReason | null",
           "block_tokens: number",
@@ -13716,16 +13747,18 @@
           "error?: TurnError | undefined",
           "gbrain_version: string",
           "index_hash: string | null",
-          "meta: { timing_ms: number; index_age_s: number | null; index_stale: boolean; }",
+          "meta: { timing_ms: number; index_age_s: number | null; index_stale: boolean; applicability_config_invalid?: string; }",
           "no_skill: boolean",
-          "no_skill_reason: \"ack\" | \"no_match\" | null",
+          "no_skill_reason: \"ack\" | \"domain_abstained\" | \"no_match\" | null",
+          "opt_in_hint?: { set: string; representative_skill: string; command: string; preview_command?: string; } | undefined",
           "ranker: { id: string; version: number; variant: string | null; k: number; }",
           "router?: RouterReport | undefined",
           "schema_version: 1",
           "shadow: boolean",
           "suggestions: Suggestion[]",
           "tokenizer: string",
-          "vectors?: VectorsReport | undefined"
+          "vectors?: VectorsReport | undefined",
+          "vetoes?: ApplicabilityVeto[] | undefined"
         ],
         "name": "TurnOutput"
       },
@@ -14208,6 +14241,7 @@
       {
         "kind": "interface",
         "members": [
+          "archived_page_count: number",
           "chunk_count: number",
           "embedded_count: number",
           "link_count: number",
@@ -14430,7 +14464,7 @@
         "kind": "variable",
         "name": "DEGRADED_REASONS",
         "signature": [
-          "readonly [\"no_provider\", \"provider_error\", \"timeout\", \"variant_embed_failed\", \"original_embed_failed\", \"first_result_truncated\", \"no_key\", \"empty_result_set\", \"malformed_shape\", \"budget\", \"rate_limited\", \"unreachable\", \"auth\", \"candidate_budget\", \"bounds_exceeded\", \"iterative_scan_unavailable\", \"egress_denied\", \"embedding_disabled\", \"skipped_after_timeout\"]"
+          "readonly [\"no_provider\", \"paid_calls_off\", \"provider_error\", \"timeout\", \"variant_embed_failed\", \"original_embed_failed\", \"first_result_truncated\", \"no_key\", \"empty_result_set\", \"malformed_shape\", \"budget\", \"rate_limited\", \"unreachable\", \"auth\", \"candidate_budget\", \"bounds_exceeded\", \"iterative_scan_unavailable\", \"egress_denied\", \"embedding_disabled\", \"skipped_after_timeout\"]"
         ]
       },
       {
@@ -14444,7 +14478,7 @@
         "kind": "type",
         "name": "DegradedReason",
         "signature": [
-          "\"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\""
+          "\"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\""
         ]
       },
       {
@@ -14457,7 +14491,7 @@
       {
         "kind": "interface",
         "members": [
-          "reason?: \"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\" | undefined",
+          "reason?: \"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\" | undefined",
           "stage: \"budget_dropped_all\" | \"budget_truncated\" | \"cache_prestamp\" | \"contested_unavailable\" | \"embed_timeout\" | \"embed_unavailable\" | \"entity_lookup_failed\" | \"expansion_failed\" | \"expansion_partial\" | \"fact_observed_date_unavailable\" | \"facts_history_unavailable\" | \"keyword_arm_failed\" | \"keyword_candidates_incomplete\" | \"keyword_count_unavailable\" | \"keyword_relaxed_carried\" | \"keyword_zero\" | \"projection_by_design\" | \"projection_pending\" | \"projection_status_unknown\" | \"rerank_failed\" | \"rerank_passthrough\" | \"reranker_skipped\" | \"rescore_skipped\" | \"safe_index_pending\" | \"saved_facts_withheld\" | \"steps_failed\" | \"steps_incomplete\" | \"supersede_chain_truncated\" | \"supersede_check_failed\" | \"title_arm_failed\" | \"vector_arm_failed\" | \"vector_candidates_incomplete\""
         ],
         "name": "DegradedStageEntry"
@@ -14540,6 +14574,7 @@
           "keyword_statement_timeout_ms?: number | undefined",
           "mounted?: boolean | undefined",
           "pglite_shared_buffers?: string | undefined",
+          "pglite_wal_repair?: boolean | undefined",
           "pool_max?: number | undefined"
         ],
         "name": "EngineConfig"
@@ -14927,7 +14962,7 @@
           "sourceIds?: string[] | undefined",
           "tag?: string | undefined",
           "type?: string | undefined",
-          "updatedAfterKeyset?: { updatedAt: string; slug: string; } | undefined",
+          "updatedAfterKeyset?: { updatedAt: string; slug: string; sourceId?: string; } | undefined",
           "updated_after?: string | undefined",
           "where?: FrontmatterWhere | undefined"
         ],

@@ -11,6 +11,7 @@
 import type { Operation } from './contract.ts';
 import { opError } from './contract.ts';
 import { hostFix, invalidParam, paramUse } from './op-fix.ts';
+import { paidCallerId, refusePaidWorkHere } from '../paid-calls-off.ts';
 import { hookSessionCwd } from '../session-cwd.ts';
 
 // v0.41.18.0 (A7 + T16, codex finding #5): MCP op for federated / thin-client
@@ -38,28 +39,30 @@ import { hookSessionCwd } from '../session-cwd.ts';
 // unless the caller has run_protected_onboard. Filtered items appear in
 // the response with status='skipped_missing_scope' so the caller knows
 // what they would have gotten with the right grants.
+const ONBOARD_MODES = ['check', 'auto', 'auto-with-prompt'] as const;
 const run_onboard: Operation = {
   name: 'run_onboard',
   idempotent: false,
   outputRedaction: 'no_stored_text',
   description: 'Probe brain health + optionally submit onboard remediations. Admin scope required. Protected handlers (LLM-bearing) require run_protected_onboard scope ADDITIONALLY.',
   params: {
-    mode: { type: 'string', description: "'check' (default), 'auto', or 'auto-with-prompt'" },
+    mode: { type: 'string', enum: [...ONBOARD_MODES], description: "'check' (default), 'auto', or 'auto-with-prompt'" },
     target_score: { type: 'number', description: 'Target brain_score (default 90)' },
-    max_usd: { type: 'number', description: 'USD cap for autopilot path (required for auto modes)' },
+    max_usd: { type: 'number', description: 'USD cap for the auto modes. Auto modes need this or yes=true.' },
+    yes: { type: 'boolean', description: "The user agreed to the plan mode 'check' showed. Auto modes then run without max_usd: this server stops the run once it has spent approved_max_usd (returned; 1.5 times the plan's estimate, at least $0.25). A step that a separate worker runs isn't counted." },
   },
   mutating: true,
   scope: 'admin',
   handler: async (ctx, p) => {
-    const mode = typeof p.mode === 'string' ? p.mode : 'check';
-    if (mode !== 'check' && mode !== 'auto' && mode !== 'auto-with-prompt') {
+    const mode = (p.mode ?? 'check') as (typeof ONBOARD_MODES)[number];
+    if (!ONBOARD_MODES.includes(mode)) {
       throw invalidParam(ctx, 'run_onboard', 'mode', 'Unknown onboarding mode. Choose check, auto or auto-with-prompt.',
-        { choices: ['check', 'auto', 'auto-with-prompt'], example: 'check' });
+        { choices: [...ONBOARD_MODES], example: 'check' });
     }
     const targetScore = typeof p.target_score === 'number' ? p.target_score : 90;
-    const maxUsd = typeof p.max_usd === 'number' ? p.max_usd : undefined;
+    let maxUsd = typeof p.max_usd === 'number' ? p.max_usd : undefined;
 
-    const { computeRemediationPlan, runRemediation } = await import('../remediation/index.ts');
+    const { approvedRunCapUsd, computeRemediationPlan, runRemediation } = await import('../remediation/index.ts');
     const { runAllOnboardChecks } = await import('../onboard/checks.ts');
     const { buildOnboardReport } = await import('../onboard/render.ts');
 
@@ -82,12 +85,14 @@ const run_onboard: Operation = {
       return report;
     }
 
-    // 'auto' and 'auto-with-prompt' modes: require --max-usd per A12 + A20
-    // safety posture (cron-safety; refuses surprise spend).
-    if (maxUsd === undefined) {
-      throw opError('invalid_params', `mode='${mode}' requires max_usd (cron-safety cap)`,
-        `Pass ${paramUse(ctx, 'max_usd', 1)} (a spend cap in USD) with mode '${mode}', or use mode 'check' for a free plan. Spending needs the user's OK: ask before choosing a cap.`);
+    // 'auto' and 'auto-with-prompt' modes: require a yes or max_usd per A12 +
+    // A20 safety posture (cron-safety; refuses surprise spend).
+    if (maxUsd === undefined && p.yes !== true) {
+      throw opError('invalid_params', `mode='${mode}' requires yes=true or max_usd (cron-safety cap)`,
+        `Show the user the free plan from mode 'check' and get the user's OK. Then pass ${paramUse(ctx, 'yes', true)}, or ${paramUse(ctx, 'max_usd', 1)} (a spend cap in USD), with mode '${mode}'.`);
     }
+
+    refusePaidWorkHere('run_onboard');
 
     // Critical T16 + codex #5 security gate: filter out PROTECTED_JOB_NAMES
     // unless the caller has the run_protected_onboard scope IN ADDITION
@@ -106,6 +111,11 @@ const run_onboard: Operation = {
       return true;
     });
 
+    let approvedMaxUsd: number | undefined;
+    if (maxUsd === undefined) {
+      maxUsd = approvedMaxUsd = approvedRunCapUsd(await computeRemediationPlan(ctx.engine, { targetScore, extraRemediations: allowedExtras }));
+    }
+
     // Run remediation with filtered extras. Hooks emit nothing — MCP
     // returns structured result. Per A23 client_id attribution: stamp
     // job.data.client_id on each submission so the spend chain (T10)
@@ -115,12 +125,13 @@ const run_onboard: Operation = {
     // typo, the underlying queue.add would reject. Defense-in-depth.
     const result = await runRemediation(
       ctx.engine,
-      { targetScore, maxUsd, extraRemediations: allowedExtras },
+      { targetScore, maxUsd, extraRemediations: allowedExtras, ...(ctx.remote !== false ? { paidCallsClient: paidCallerId(ctx.auth) } : {}) },
       {},
     );
 
     return {
       ...result,
+      ...(approvedMaxUsd !== undefined ? { approved_max_usd: approvedMaxUsd } : {}),
       skipped_missing_scope: skippedMissingScope,
     };
   },
@@ -187,6 +198,7 @@ const run_skillopt: Operation = {
           { fix: hostFix(ctx, ['gbrain', 'skillopt', skillName], 'Runs the optimizer on the brain host, where no remote allowlist applies.', { consent: ['paid'] }) });
       }
     }
+    refusePaidWorkHere('run_skillopt');
     const maxCostUsd = p.max_cost_usd;
     if (ctx.remote !== false && maxCostUsd !== undefined && !(typeof maxCostUsd === 'number' && Number.isFinite(maxCostUsd) && maxCostUsd > 0)) {
       throw invalidParam(ctx, 'run_skillopt', 'max_cost_usd',
