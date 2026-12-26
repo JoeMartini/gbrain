@@ -42,6 +42,11 @@ export const siliconflow: Recipe = {
       cost_per_1m_tokens_usd: 0.0, // SiliconFlow embedding is currently free
       price_last_verified: '2026-05-31',
       max_batch_tokens: 300_000,
+      // LOCAL PATCH (2026-12-27): SiliconFlow returns data[].index modulo 8 when a
+      // request carries more than 8 inputs (n=10 → indices 0..7,0,1), which gbrain
+      // rejects as "duplicate data[].index". Vectors are still in order; capping the
+      // batch at 8 avoids the malformed indices entirely.
+      max_batch_items: 8,
     },
     chat: {
       models: [
