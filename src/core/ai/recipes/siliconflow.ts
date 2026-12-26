@@ -57,7 +57,10 @@ export const siliconflow: Recipe = {
       // Risk: replay/crash tool_call_id stability is unverified on this provider.
       // Restore with the patch file in ~/memory-system/scripts/patches/.
       supports_subagent_loop: true,
-      supports_prompt_cache: false,
+      // LOCAL PATCH (2026-12-27): measured 2026-12-27 — repeated prefix returns
+      // prompt_cache_hit_tokens 1536/1713 (≈90%) and prompt_tokens_details.cached_tokens,
+      // so prefix caching IS served on chat/completions (upstream shipped false).
+      supports_prompt_cache: true,
       max_context_tokens: 128000,
       price_last_verified: '2026-05-31',
     },
