@@ -52,7 +52,11 @@ export const siliconflow: Recipe = {
         'THUDM/glm-4-9b-chat',
       ],
       supports_tools: true,
-      supports_subagent_loop: false,
+      // LOCAL PATCH (2026-12-27, hermes): upstream ships `false`; user chose to
+      // run the minion subagent loop on SiliconFlow (our main-model provider).
+      // Risk: replay/crash tool_call_id stability is unverified on this provider.
+      // Restore with the patch file in ~/memory-system/scripts/patches/.
+      supports_subagent_loop: true,
       supports_prompt_cache: false,
       max_context_tokens: 128000,
       price_last_verified: '2026-05-31',
