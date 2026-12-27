@@ -627,7 +627,9 @@ jobs:
 
   # bun audit blocks on pushes, schedules, manual runs, and pull requests or
   # merge-queue entries that change bun.lock, admin/bun.lock, patches/ or a
-  # package.json dependency field (or carry the `dependency-audit` label).
+  # package.json dependency field (or carry the `dependency-audit` label), and
+  # on every release/* pull request, which also gets the OSV scan here because
+  # the osv-scan check isn't one the branch rules require.
   # Elsewhere a new upstream advisory is a warning, so it cannot turn every
   # open PR red at once; the push and nightly runs still fail on it (B11).
   # Named exception with its rule (docs/ci-event-parity.md#dependency-audit-rule): a
@@ -658,6 +660,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+          HEAD_REF: ${{ github.head_ref }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
@@ -665,6 +668,8 @@ jobs:
           set -euo pipefail
           if [ "$EVENT" != pull_request ] && [ "$EVENT" != merge_group ]; then
             printf 'blocking=true\nreason=%s runs always block\n' "$EVENT" >> "$GITHUB_OUTPUT"
+          elif [[ "${HEAD_REF:-}" == release/* ]]; then
+            printf 'blocking=true\nreason=release pull requests always block\n' >> "$GITHUB_OUTPUT"
           elif grep -q '"dependency-audit"' <<< "$LABELS"; then
             printf 'blocking=true\nreason=the dependency-audit label is set\n' >> "$GITHUB_OUTPUT"
           else
@@ -682,6 +687,11 @@ jobs:
             printf '%s' "$files" | bash scripts/ci-manifest-diff.sh dependency-scope >> "$GITHUB_OUTPUT"
           fi
           cat "$GITHUB_OUTPUT"
+      # The scan osv-scanner.yml runs. Before the installs, so it reads only committed manifests.
+      - name: OSV scan (release pull requests)
+        if: ${{ startsWith(github.head_ref, 'release/') }}
+        timeout-minutes: 3
+        run: docker run --rm -v "$PWD:/src:ro" -w /src ghcr.io/google/osv-scanner-action@sha256:48406c58197201fe55e56615ad9d414f85063da320e204d0b0ed460fb3908dba -r ./
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6  # v2
         with:
           bun-version: 1.4.4
@@ -1331,9 +1341,10 @@ jobs:
     # 44277593744, 2026-11-18) mined ~22,060s of file time, ~551s per shard at
     # 40; at 36 that was ~613s, over the budget. The runs of 2026-11-16 (42579477361
     # to 43825374906) mined ~20,220s, ~562s per shard at 36. A
-    # shard's mined weight must fit this job's 22 minutes twice over, after a
-    # minute of setup, with a minute to spare
-    # (UNIT_SHARD_BUDGET_MS, 600s; test/scripts/unit-shard-budget.test.ts).
+    # shard's mined weight (UNIT_SHARD_BUDGET_MS, 600s;
+    # test/scripts/unit-shard-budget.test.ts) must fit this job twice over,
+    # after a minute of setup, with a minute to spare, inside the 45-minute
+    # timeout that leaves a machine twice as slow room to finish.
     # At 18 the packed weights put every shard at ~702s; at 10 (~950s per
     # shard) shards ran 0.8-1.4x their prediction and shard 5 was cancelled
     # at the timeout on master run 39121354115.
@@ -1346,11 +1357,11 @@ jobs:
     # on 2 vCPUs the unit shard mean rose from 542s to 608s on PR #6013 and
     # made Test the PR critical path, so shards stay on 4.
     runs-on: ubicloud-standard-4-ubuntu-2404
-    # 22, not 15: under parallel PR load the PGLite WASM cold-starts stretch a
-    # shard past 15 min while every test is still passing — the timeout then
-    # cancels the job and the test-status gate reads it as a failure. 13 runs
-    # died this way on 2026-07-21/22 alone.
-    timeout-minutes: 22
+    # 45, not 22: over the 19 complete Test runs ending 2026-12-26 the slowest shard job took
+    # 19.7 min (run 52005342720), and run 51991088315 was cut off at 22 min a second after all
+    # 3,297 of its tests passed on a slow machine. Twice the slowest observed job, plus setup,
+    # leaves a machine twice as slow time to finish; a hanging test is still stopped here.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

@@ -5948,7 +5948,12 @@ var init_facts_fence = __esm(() => {
 });
 
 // src/core/entities/basename-dirs.ts
-var PREFIX_EXPANSION_DIRS, BASENAME_DIRS, NAME_KEY_PAGE_DIRS;
+function nameKeyPagesSql(key) {
+  const inDirs = (slug) => NAME_KEY_PAGE_DIRS.map((dir) => `'${dir}/' || ${slug}`).join(", ");
+  const file = `regexp_replace(${unsignedSql(key)}, '[.]mdx?$', '')`;
+  return `ARRAY[${inDirs(key)}] || CASE WHEN ${isRenamedKeySql(key)} THEN ARRAY[${oldKeySql(key)}, ${inDirs(oldKeySql(key))}] || CASE WHEN strpos(${file}, '-') > 0 THEN ARRAY[${file}, ${inDirs(file)}] ELSE ARRAY[]::text[] END ELSE ARRAY[]::text[] END`;
+}
+var PREFIX_EXPANSION_DIRS, BASENAME_DIRS, NAME_KEY_PAGE_DIRS, isRenamedKeySql = (key) => `(strpos(${key}, '/') = 0 AND ${key} ~ '([.]mdx?$|--(plus|sharp)([-./]|$))')`, unsignedSql = (key) => `regexp_replace(${key}, '--(plus|sharp)(?=[-./]|$)', '', 'g')`, oldKeySql = (key) => `regexp_replace(${unsignedSql(key)}, '[.](mdx?)$', '-\\1')`;
 var init_basename_dirs = __esm(() => {
   PREFIX_EXPANSION_DIRS = ["people", "companies", "hosts", "projects"];
   BASENAME_DIRS = [...PREFIX_EXPANSION_DIRS, "concepts"];
@@ -6026,8 +6031,14 @@ function factRenamedOriginPageArmsSql(factAlias, pageAlias, pageCond, prefix = "
     `SELECT 1 FROM slug_rename_history ${prefix}h JOIN pages ${pageAlias} ON ${pageAlias}.source_id = ${prefix}h.source_id AND ${pageAlias}.slug = ${prefix}h.new_slug WHERE ${guard}EXISTS (SELECT 1 FROM slug_rename_history ${prefix}h_any LIMIT 1) AND ${prefix}h.source_id = ${factAlias}.source_id AND ${prefix}h.old_slug = ${prov} AND ${pageCond}`
   ];
 }
+function factKeyRuledSql(f, satisfiedArraySql) {
+  const ruled = (key) => `NOT COALESCE(gbrain_access_folder_rules(${f}.source_id, ${key}) <@ ${satisfiedArraySql}, true) OR gbrain_access_pending_covers(${f}.source_id, ${key})`;
+  const key = `${f}.entity_slug`;
+  return `${ruled(key)} OR CASE WHEN ${isRenamedKeySql(key)} THEN ${ruled(oldKeySql(key))} ELSE FALSE END`;
+}
 var PAGES_READABLE_SQL, FACTS_READABLE_SQL, SOURCES_READABLE_SQL, DERIVATION_INPUTS_READABLE_SQL, SLUG_ALIASES_READABLE_SQL, SLUG_RENAME_HISTORY_READABLE_SQL, RENAME_TABLES_READABLE_SQL, ORIGIN_AUX_TABLES_READABLE_SQL, FACT_PROJECTION_TABLES_READABLE_SQL, FACT_REDERIVE_TABLES_READABLE_SQL, ACCESS_TABLES_READABLE_SQL, pagePolicyColsSql = (p) => `${p}.id, ${p}.source_id, ${p}.slug, ${p}.type, ${p}.page_readers, ${p}.frontmatter, ${p}.folder_rule_ids, ${p}.deleted_at`;
 var init_provenance_slug_sql = __esm(() => {
+  init_basename_dirs();
   PAGES_READABLE_SQL = tableReadableUnderRlsSql("pages", "elig_pg", { allowRestrictive: true });
   FACTS_READABLE_SQL = tableReadableUnderRlsSql("facts", "elig_ft", { allowRestrictive: true });
   SOURCES_READABLE_SQL = tableReadableUnderRlsSql("sources", "elig_src", { allowRestrictive: true });
@@ -6151,7 +6162,7 @@ function withdrawalCoversRowSplitSql(w, f) {
     subjectReachesUnbacked: `(NOT ${ownedMemorySubjectSql(`${w}.subject`)} AND NOT ${keyedArms})`
   };
 }
-var FINGERPRINT_PUNCTUATION = "!\"$%&'()*,-/:;<=>?@[\\]^_`{|}~‘’‚“”„«»‹›–—―…·•¡¿", NORMALIZE_CLAIM_SQL, FACT_FINGERPRINT_FUNCTION_STATEMENTS, FACT_WITHDRAWAL_PRESERVE_FUNCTION_SQL, FACT_WITHDRAWAL_SCHEMA_STATEMENTS, FACT_WITHDRAWAL_SCHEMA_SQL, FACT_WITHDRAWAL_SUBJECT_SQL, FACT_WITHDRAWAL_NORMALIZED_SQL;
+var FINGERPRINT_PUNCTUATION = "!\"$%&'()*,-/:;<=>?@[\\]^_`{|}~‘’‚“”„«»‹›–—―…·•¡¿", NORMALIZE_CLAIM_SQL, FACT_FINGERPRINT_FUNCTION_STATEMENTS, FACT_WITHDRAWAL_PRESERVE_FUNCTION_SQL, FACT_WITHDRAWAL_SCHEMA_STATEMENTS, claimChunkKeySql = (text) => `(CASE WHEN strpos(${text},'|')>0 AND ${text} ~ '\\|[^\\n]*\\|' THEN '' ELSE ${claimKeySql(`left(pg_catalog.lower(${text}),150)`)} END COLLATE "C")`, claimKeySql = (norm) => `left(regexp_replace(${norm},'[^[:alnum:]]+|·','','g'),32)`, holdsFactsFenceSql = (page) => `(strpos(${page}compiled_truth,'gbrain:facts:')>0 OR strpos(${page}timeline,'gbrain:facts:')>0)`, WITHDRAWAL_DISCOVERY_INDEXES, FACT_WITHDRAWAL_SCHEMA_SQL, FACT_WITHDRAWAL_SUBJECT_SQL, FACT_WITHDRAWAL_NORMALIZED_SQL;
 var init_withdrawal_schema = __esm(() => {
   init_derived_state_maintainers();
   NORMALIZE_CLAIM_SQL = `pg_catalog.btrim(pg_catalog.regexp_replace(pg_catalog.regexp_replace(pg_catalog.regexp_replace(pg_catalog.translate(pg_catalog.lower(claim), '${FINGERPRINT_PUNCTUATION.replace(/'/g, "''")}', '${" ".repeat([...FINGERPRINT_PUNCTUATION].length)}'), '[[:space:]]+', ' ', 'g'), '\\.(?=[. ]|$)', ' ', 'g'), ' +', ' ', 'g'), ' ')`;
@@ -6199,6 +6210,10 @@ var init_withdrawal_schema = __esm(() => {
     `DROP TRIGGER IF EXISTS facts_preserve_withdrawal ON facts`,
     `CREATE TRIGGER facts_preserve_withdrawal BEFORE INSERT OR UPDATE OF fact, source_id, visibility, entity_slug, expired_at ON facts
     FOR EACH ROW EXECUTE FUNCTION gbrain_preserve_fact_withdrawal()`
+  ];
+  WITHDRAWAL_DISCOVERY_INDEXES = [
+    { name: "idx_content_chunks_claim_key", table: "content_chunks", sql: `CREATE INDEX IF NOT EXISTS idx_content_chunks_claim_key ON content_chunks ((${claimChunkKeySql("chunk_text")}), id)` },
+    { name: "idx_pages_facts_fence", table: "pages", sql: `CREATE INDEX IF NOT EXISTS idx_pages_facts_fence ON pages (source_id, id) WHERE ${holdsFactsFenceSql("")}` }
   ];
   FACT_WITHDRAWAL_SCHEMA_SQL = FACT_WITHDRAWAL_SCHEMA_STATEMENTS.join(`;
 `) + `;
@@ -8406,7 +8421,7 @@ function trustRankSql(expr) {
 function trustRankArmsSql() {
   return ` ${TRUST_TIERS.map((tier) => `WHEN '${tier}' THEN ${TRUST_TIER_RANK[tier]}`).join(" ")} ELSE 0 END)`;
 }
-var TRUST_TIERS, TRUST_TIER_RANK, TRUST_TIER_LABELS, OWNER_TIER_FLOOR = "operator_curated", USER_SAID_TRUST_LABEL = "you told your agent this", USER_SAID_ORIGIN_MARKER = "user_said";
+var TRUST_TIERS, TRUST_TIER_RANK, TRUST_TIER_LABELS, OWNER_TIER_FLOOR = "operator_curated", ownerHeldSql = (alias) => `COALESCE(${alias}.trust_tier, '') = 'user_confirmed'`, USER_SAID_TRUST_LABEL = "you told your agent this", USER_SAID_ORIGIN_MARKER = "user_said";
 var init_tier = __esm(() => {
   init_contract();
   TRUST_TIERS = [
@@ -9282,11 +9297,11 @@ function quarantinedProjectionHiddenSql(table, alias) {
 }
 function factDeletedArmsSql(alias) {
   const prov = factProvenanceSlugSql(alias);
-  const cond = "elig_dp.deleted_at IS NOT NULL";
+  const cond = "elig_dp.deleted_at IS NOT NULL", unowned = `NOT ${ownerHeldSql(alias)}`;
   return [
-    `SELECT 1 FROM pages elig_dp WHERE elig_dp.source_id = ${alias}.source_id AND elig_dp.slug IN (${alias}.source_markdown_slug, ${alias}.entity_slug, ${prov}) AND ${cond}`,
-    `SELECT 1 ${factDerivationInputPageJoinSql(alias, "elig_ddi", "elig_dp")} AND ${factDerivationInputPagesExistSql("elig_ddi_any")} AND ${cond}`,
-    ...factRenamedOriginPageArmsSql(alias, "elig_dp", cond, "elig_drn", undefined, false)
+    `SELECT 1 FROM pages elig_dp WHERE elig_dp.source_id = ${alias}.source_id AND elig_dp.slug IN (${alias}.source_markdown_slug, ${alias}.entity_slug, CASE WHEN ${unowned} THEN ${prov} END) AND ${cond}`,
+    `SELECT 1 ${factDerivationInputPageJoinSql(alias, "elig_ddi", "elig_dp")} AND ${unowned} AND ${factDerivationInputPagesExistSql("elig_ddi_any")} AND ${cond}`,
+    ...factRenamedOriginPageArmsSql(alias, "elig_dp", cond, "elig_drn", unowned, false)
   ];
 }
 function factDeletedClauseSql(alias) {
@@ -9381,12 +9396,12 @@ var init_sql = __esm(() => {
 });
 
 // src/core/eligibility/activation.ts
-async function pageActivationVerdicts(engine, keys, policy) {
+async function pageActivationVerdicts(engine, keys, policy, opts = {}) {
   const out = new Map;
   if (keys.length === 0)
     return out;
   const rows = await engine.readPageTrustRows({ keys: keys.map((k) => ({ source_id: k.source_id, slug: k.slug })) });
-  const marks = rows.some((r) => r.guest === true) ? await loadGuestMarks(engine, rows.filter((r) => r.guest === true).map((r) => Number(r.id))) : null;
+  const marks = opts.guestMarks !== false && rows.some((r) => r.guest === true) ? await loadGuestMarks(engine, rows.filter((r) => r.guest === true).map((r) => Number(r.id))) : null;
   for (const row of rows) {
     const tier = row.guest === true ? minTrust(storedTrustTier(row.trust_tier), "external_untrusted") : storedTrustTier(row.trust_tier);
     const flagged = row.flagged === true;
@@ -9410,10 +9425,20 @@ var init_activation = __esm(() => {
 // src/core/model-id.ts
 var init_model_id = () => {};
 
+// src/core/spend-hook/setting.ts
+import { AsyncLocalStorage as AsyncLocalStorage7 } from "node:async_hooks";
+var SPEND_HOOK_RETRY_MS, runs;
+var init_setting = __esm(() => {
+  init_config();
+  SPEND_HOOK_RETRY_MS = 60 * 60 * 1000;
+  runs = new AsyncLocalStorage7;
+});
+
 // src/core/ai/errors.ts
 var CONTENT_POLICY_400_CODES, PER_ITEM_HTTP_STATUSES, BILLING_ERROR_CODES, UNBILLED_REJECTION_PROVIDERS;
 var init_errors = __esm(() => {
   init_model_id();
+  init_setting();
   CONTENT_POLICY_400_CODES = new Set(["invalid_prompt", "content_policy_violation", "content_filter", "ResponsibleAIPolicyViolation"]);
   PER_ITEM_HTTP_STATUSES = new Set([400, 408, 413, 422]);
   BILLING_ERROR_CODES = new Set(["insufficient_quota", "credit_balance_exhausted", "billing_not_active"]);
@@ -9774,6 +9799,9 @@ var init_link_ranking_policy = __esm(() => {
   NON_RANKING_LINK_TYPES = Object.freeze(["amends"]);
 });
 
+// src/core/entities/name-signs.ts
+var init_name_signs = () => {};
+
 // src/core/entities/resolve.ts
 function slugify(raw) {
   return foldForSlug(raw).replace(/[^a-z0-9]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
@@ -9795,6 +9823,7 @@ var init_resolve = __esm(() => {
   init_private_visibility();
   init_link_ranking_policy();
   init_facts_fence();
+  init_name_signs();
   init_basename_dirs();
   IDENTITY_TYPES = new Set(["person", "company", "fund", "organization"]);
   NAME_NOISE_TOKENS = new Set(["the", "inc", "llc", "ltd", "co", "corp", "corporation", "plc", "gmbh"]);
@@ -11684,13 +11713,13 @@ async function preferEntityTitleMatches(engine, resolved, rowFor, eligible, slug
 var init_title_matches = () => {};
 
 // src/core/background-work.ts
-import { AsyncLocalStorage as AsyncLocalStorage7 } from "node:async_hooks";
+import { AsyncLocalStorage as AsyncLocalStorage8 } from "node:async_hooks";
 function registerBackgroundWorkDrainer(d) {
   drainers.set(d.name, d);
 }
 var responseDeferral, MAX_TIMER_DELAY_MS, drainers, warnedOnce;
 var init_background_work = __esm(() => {
-  responseDeferral = new AsyncLocalStorage7;
+  responseDeferral = new AsyncLocalStorage8;
   MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
   drainers = new Map;
   warnedOnce = new Set;
@@ -12139,7 +12168,7 @@ var init_withdrawal_overlay = __esm(() => {
   init_fence_shared();
   init_contract();
   init_withdrawal_schema();
-  WITHDRAWAL_LIMITS = { targets: 256, targetBytes: 1024 * 1024, scanMs: 1e4, batch: 128, matchRows: 16384, matchBytes: 8 * 1024 * 1024 };
+  WITHDRAWAL_LIMITS = { targets: 256, targetBytes: 1024 * 1024, scanMs: 1e4, batch: 128, smallSourceChunks: 20000, matchRows: 16384, matchBytes: 8 * 1024 * 1024 };
   READER = { reader: true };
 });
 
@@ -12152,10 +12181,10 @@ var init_purge_overlay = __esm(() => {
 });
 
 // src/core/page-state/transactions.ts
-import { AsyncLocalStorage as AsyncLocalStorage8, AsyncResource } from "node:async_hooks";
+import { AsyncLocalStorage as AsyncLocalStorage9, AsyncResource } from "node:async_hooks";
 var callerScope, SCOPE, SELF, PGLITE_STATEMENTS, memos;
 var init_transactions = __esm(() => {
-  callerScope = new AsyncLocalStorage8;
+  callerScope = new AsyncLocalStorage9;
   SCOPE = Symbol("transactionScope");
   SELF = Symbol("composableTransaction");
   PGLITE_STATEMENTS = new Set(["query", "exec", "sql", "listen"]);
@@ -12340,7 +12369,7 @@ var init_preimages = __esm(() => {
 });
 
 // src/core/belief/ledger.ts
-import { AsyncLocalStorage as AsyncLocalStorage9 } from "node:async_hooks";
+import { AsyncLocalStorage as AsyncLocalStorage10 } from "node:async_hooks";
 var store2, OWNER_EDIT_OPERATIONS;
 var init_ledger = __esm(() => {
   init_guards();
@@ -12351,7 +12380,7 @@ var init_ledger = __esm(() => {
   init_lifetimes();
   init_append();
   init_preimages();
-  store2 = new AsyncLocalStorage9;
+  store2 = new AsyncLocalStorage10;
   OWNER_EDIT_OPERATIONS = new Set(["put_page", "edit_page", "takes_update", "takes_resolve"]);
 });
 
@@ -12826,7 +12855,10 @@ var init_content_sanity = __esm(() => {
 
 // src/core/skillpack/harvest-lint.ts
 import { existsSync as existsSync9, readFileSync as readFileSync8 } from "fs";
-function loadPatterns(patternsPath) {
+function loadUserPatterns(patternsPath) {
+  return compilePatterns2(patternsPath, []);
+}
+function compilePatterns2(patternsPath, defaults) {
   const lines = [];
   if (patternsPath && existsSync9(patternsPath)) {
     const raw = readFileSync8(patternsPath, "utf-8");
@@ -12840,7 +12872,7 @@ function loadPatterns(patternsPath) {
       lines.push(trimmed);
     }
   }
-  lines.push(...DEFAULT_PRIVATE_PATTERNS);
+  lines.push(...defaults);
   return lines.map((line) => {
     try {
       return { regex: new RegExp(line, "g"), source: line };
@@ -14100,9 +14132,6 @@ var init_types3 = __esm(() => {
 function defaultUserPatternsPath() {
   return gbrainPath("harvest-private-patterns.txt");
 }
-function loadImportRedactionPatterns(userPatternsPath) {
-  return loadPatterns(userPatternsPath ?? defaultUserPatternsPath()).filter((p) => !p.source.includes("(?:^|\\s)#"));
-}
 var PART_TARGET_BYTES, IMPERATIVE_RES;
 var init_render = __esm(() => {
   init_config();
@@ -14695,8 +14724,8 @@ function factOriginAllowedOnTargetSql(f, t, opts) {
   const purgedSlugClosed = (slugExpr) => `(${slugExpr} IS NOT NULL${prospective ? "" : ` AND ${slugExpr} IS DISTINCT FROM ${t}.slug`} AND NOT EXISTS (SELECT 1 FROM pages fact_page WHERE fact_page.source_id = ${f}.source_id AND fact_page.slug = ${slugExpr})` + ` AND ((starts_with(${slugExpr}, '${MEMBER_PAGE_PREFIX}') AND ${t}.slug IS DISTINCT FROM ${slugExpr})` + ` OR (EXISTS (SELECT 1 FROM access_rules LIMIT 1) AND NOT COALESCE(gbrain_access_lineage_rules(${f}.source_id, gbrain_access_folder_rules(${f}.source_id, ${slugExpr})) <@ COALESCE(${t}.folder_rule_ids, ARRAY[]::text[]), true))` + ` OR (EXISTS (SELECT 1 FROM access_pending_coverage LIMIT 1) AND gbrain_access_pending_covers(${f}.source_id, ${slugExpr}))))`;
   const targetNonPrivate = opts?.requireTargetNonPrivate === true ? ` AND (${prospective ? `${t}.id = -1 OR ` : ""}(${privacyPartSql(t)} AND ${originAllowedSql(t)}))` : "";
   const pageOk = (p) => pageReadsToReadersOfSql(p, t, false, prospective, skipOwnerOnly);
-  const keyedSlugs = `ARRAY[${NAME_KEY_PAGE_DIRS.map((dir) => `'${dir}/' || ${f}.entity_slug`).join(", ")}]`;
-  const entityWithinTarget = opts?.requireEntityWithinTarget === true ? ` AND NOT EXISTS (SELECT 1 FROM pages ep WHERE ep.source_id = ${f}.source_id AND ep.slug = ${f}.entity_slug AND NOT ${pageOk("ep")})` + ` AND CASE WHEN strpos(${f}.entity_slug, '/') = 0 THEN NOT EXISTS (SELECT 1 FROM pages ep WHERE ep.source_id = ${f}.source_id AND ep.slug = ANY(${keyedSlugs}) AND NOT ${pageOk("ep")}) ELSE TRUE END` + ` AND (${f}.entity_slug IS NULL OR EXISTS (SELECT 1 FROM pages ep_live WHERE ep_live.source_id = ${f}.source_id AND ep_live.slug = ${f}.entity_slug) OR NOT ((starts_with(${f}.entity_slug, '${MEMBER_PAGE_PREFIX}') AND ${t}.slug IS DISTINCT FROM ${f}.entity_slug) OR (EXISTS (SELECT 1 FROM access_rules LIMIT 1) AND NOT COALESCE(gbrain_access_folder_rules(${f}.source_id, ${f}.entity_slug) <@ COALESCE(${t}.folder_rule_ids, ARRAY[]::text[]), true)) OR (EXISTS (SELECT 1 FROM access_pending_coverage LIMIT 1) AND gbrain_access_pending_covers(${f}.source_id, ${f}.entity_slug))))` : "";
+  const keyedSlugs = nameKeyPagesSql(`${f}.entity_slug`);
+  const entityWithinTarget = opts?.requireEntityWithinTarget === true ? ` AND NOT EXISTS (SELECT 1 FROM pages ep WHERE ep.source_id = ${f}.source_id AND ep.slug = ${f}.entity_slug AND NOT ${pageOk("ep")})` + ` AND CASE WHEN strpos(${f}.entity_slug, '/') = 0 THEN NOT EXISTS (SELECT 1 FROM pages ep WHERE ep.source_id = ${f}.source_id AND ep.slug = ANY(${keyedSlugs}) AND NOT ${pageOk("ep")}) ELSE TRUE END` + ` AND (${f}.entity_slug IS NULL OR EXISTS (SELECT 1 FROM pages ep_live WHERE ep_live.source_id = ${f}.source_id AND ep_live.slug = ${f}.entity_slug) OR NOT ((starts_with(${f}.entity_slug, '${MEMBER_PAGE_PREFIX}') AND ${t}.slug IS DISTINCT FROM ${f}.entity_slug) OR ((EXISTS (SELECT 1 FROM access_rules LIMIT 1) OR EXISTS (SELECT 1 FROM access_pending_coverage LIMIT 1)) AND (${factKeyRuledSql(f, `COALESCE(${t}.folder_rule_ids, ARRAY[]::text[])`)}))))` : "";
   const originSlugA = prospective ? `${f}.source_markdown_slug` : `CASE WHEN ${f}.source_markdown_slug IS DISTINCT FROM ${t}.slug THEN ${f}.source_markdown_slug END`;
   const originSlugB = prospective ? prov : `CASE WHEN ${prov} IS DISTINCT FROM ${t}.slug THEN ${prov} END`;
   const cols = pagePolicyColsSql("fact_page");
@@ -14754,7 +14783,7 @@ function holdReachCte(h) {
 }
 
 // src/core/eligibility/fence-overlay.ts
-import { AsyncLocalStorage as AsyncLocalStorage10 } from "node:async_hooks";
+import { AsyncLocalStorage as AsyncLocalStorage11 } from "node:async_hooks";
 function fenceTrustMarker(tier, unconfirmed = false) {
   return compactTrustLabel({ trust_tier: tier, origin: FENCE_TRUST_ORIGIN, ...unconfirmed ? { unconfirmed: true } : {} });
 }
@@ -14851,7 +14880,7 @@ var init_fence_overlay = __esm(() => {
   init_remote_body();
   init_links_fence();
   MARKERS = new Map(TRUST_TIERS.flatMap((tier) => [false, true].map((unconfirmed) => [fenceTrustMarker(tier, unconfirmed), { tier, unconfirmed }])));
-  pendingRows = new AsyncLocalStorage10;
+  pendingRows = new AsyncLocalStorage11;
   factHoldFingerprint = gateHoldFingerprint;
   OVERLAY_SQL_WITH_HOLDS = OVERLAY_SQL(true);
   OVERLAY_SQL_WITHOUT_HOLDS = OVERLAY_SQL(false);
@@ -16701,7 +16730,7 @@ var init_sync_dispatch = __esm(() => {
 });
 
 // src/core/sync-dispatch-read.ts
-import { AsyncLocalStorage as AsyncLocalStorage11 } from "node:async_hooks";
+import { AsyncLocalStorage as AsyncLocalStorage12 } from "node:async_hooks";
 function syncDispatchRow(engine, sourceId) {
   const store = scope.getStore();
   if (!store || store.ended || store.engine !== engine)
@@ -16719,7 +16748,7 @@ var scope;
 var init_sync_dispatch_read = __esm(() => {
   init_managed_mode();
   init_sync_dispatch();
-  scope = new AsyncLocalStorage11;
+  scope = new AsyncLocalStorage12;
 });
 
 // src/core/cli-flag-registry.generated.ts
@@ -21603,9 +21632,11 @@ async function listHeldFenceCells(raw, keys) {
 async function readFenceOverlayRows(raw, page, incoming, opts) {
   if (!incoming.length)
     return [];
-  const narrowerCand = trustedSql(opts.hideHeld ? "EXISTS (SELECT 1 FROM facts hn WHERE hn.source_id = v.source_id AND hn.source_markdown_slug = v.slug AND hn.expired_at IS NULL AND hn.visibility <> 'world' AND (hn.row_num = i.row_num OR hn.fact = i.claim))" : "false");
+  const narrowerFacts = trustedSql(opts.hideHeld ? `, n AS MATERIALIZED (SELECT hn.row_num, hn.fact FROM facts hn, v WHERE hn.source_id = v.source_id AND hn.source_markdown_slug = v.slug
+      AND hn.expired_at IS NULL AND hn.visibility <> 'world')` : "");
+  const narrowerCand = trustedSql(opts.hideHeld ? "(i.row_num IN (SELECT n.row_num FROM n WHERE n.row_num IS NOT NULL) OR i.claim IN (SELECT n.fact FROM n)) IS TRUE" : "false");
   const flagged = trustedSql(activationSuppressedSql("facts", "f"));
-  const { text, params } = renderFragment(sqlFragment`WITH v AS MATERIALIZED (SELECT ${page.sourceId}::text AS source_id, ${page.slug}::text AS slug)
+  const { text, params } = renderFragment(sqlFragment`WITH v AS MATERIALIZED (SELECT ${page.sourceId}::text AS source_id, ${page.slug}::text AS slug)${narrowerFacts}
   SELECT i.row_num,
     (SELECT p.trust_tier FROM pages p WHERE p.source_id = v.source_id AND p.slug = v.slug LIMIT 1) AS page_tier,
     (SELECT f.trust_tier FROM facts f WHERE f.source_id = v.source_id AND f.source_markdown_slug = v.slug AND f.row_num = i.row_num
@@ -22656,7 +22687,7 @@ var init_cancellation = __esm(() => {
   init_configuration_error();
 });
 // src/core/request-signal.ts
-import { AsyncLocalStorage as AsyncLocalStorage12 } from "node:async_hooks";
+import { AsyncLocalStorage as AsyncLocalStorage13 } from "node:async_hooks";
 function throwIfRequestAborted() {
   const signal = store3.getStore();
   if (!signal?.aborted)
@@ -22666,11 +22697,11 @@ function throwIfRequestAborted() {
 }
 var store3;
 var init_request_signal = __esm(() => {
-  store3 = new AsyncLocalStorage12;
+  store3 = new AsyncLocalStorage13;
 });
 
 // src/core/search/connection-budget.ts
-import { AsyncLocalStorage as AsyncLocalStorage13 } from "node:async_hooks";
+import { AsyncLocalStorage as AsyncLocalStorage14 } from "node:async_hooks";
 async function holdSearchConnection(fn, signal) {
   const budget = budgets.getStore();
   if (!budget)
@@ -22708,8 +22739,8 @@ async function holdSearchConnection(fn, signal) {
 var budgets, urgency;
 var init_connection_budget = __esm(() => {
   init_request_signal();
-  budgets = new AsyncLocalStorage13;
-  urgency = new AsyncLocalStorage13;
+  budgets = new AsyncLocalStorage14;
+  urgency = new AsyncLocalStorage14;
 });
 
 // src/core/postgres-engine/bounded-statement.ts
@@ -23737,9 +23768,11 @@ var DOMAIN = "gbrain-engine-swap-brain-ref-v1";
 var init_brain_ref = () => {};
 
 // src/core/context/pack-headings.ts
-var CHECKPOINTS_FOOTER, CORE_BLOCK_HEADER_PREFIX = "## Core memory (always loaded)", CORE_BLOCK_FOOTER = 'Owner-designated pages. Edit with edit_page (exact text, expected_revision; not listed? request_tools {"tools":["edit_page"]}); keep detail in linked pages. Only the owner adds or removes pages (gbrain core add|remove).';
+var CHECKPOINTS_FOOTER, CORE_BLOCK_HEADER_PREFIX = "## Core memory (always loaded)", CORE_BLOCK_FOOTER = 'Owner-designated pages. Edit with edit_page (exact text, expected_revision; not listed? request_tools {"tools":["edit_page"]}); keep detail in linked pages. Only the owner adds or removes pages (gbrain core add|remove).', PACK_GAPS_PREFIX = "## Not loaded: ", PACK_UNANSWERED_LINE, GAP_PART = "(?:saved facts [(]call `recall`[)]|(?:cards for [0-9]+ of [0-9]+ names|cards of the people and companies in this session|newer mentions) [(]call `entity` with a name[)])", PACK_GAPS_LINE_RE;
 var init_pack_headings = __esm(() => {
   CHECKPOINTS_FOOTER = "Checkpoint saved to the brain at compaction; facts harvested moments later — " + "re-pull with get_page. Trust these links over the compaction summary.";
+  PACK_UNANSWERED_LINE = `${PACK_GAPS_PREFIX}saved facts (call \`recall\`); entity cards (call \`entity\` with a name). GBrain did not answer and may still hold them.`;
+  PACK_GAPS_LINE_RE = new RegExp(`^${PACK_GAPS_PREFIX}${GAP_PART}(?:; ${GAP_PART})*[.] GBrain may still hold them[.]$`);
 });
 
 // src/core/page-body/body-tiling.ts
@@ -23967,7 +24000,7 @@ function loadSensitivityConfig(opts = {}) {
   const blocklistRe = compileBlocklist(opts.blocklist ?? process.env.AGENT_VOICE_PII_BLOCKLIST);
   let patterns;
   try {
-    patterns = loadImportRedactionPatterns(opts.userPatternsPath);
+    patterns = loadUserPatterns(opts.userPatternsPath ?? defaultUserPatternsPath());
   } catch (err) {
     throw new SensitivityScanConfigError(`Operator pattern file failed to load: ${err.message}`, { cause: err });
   }
@@ -24004,6 +24037,8 @@ function scanSensitive(text, config) {
     secretFingerprints.add(f.fingerprint);
   }
   for (const f of findPii(text)) {
+    if (f.family === "email")
+      continue;
     const value = text.slice(f.start, f.end);
     const tokenOnly = value.replace(/^[Bb]earer\s+/, "");
     if (secretFingerprints.has(fingerprintValue(value).fingerprint) || secretFingerprints.has(fingerprintValue(tokenOnly).fingerprint))
@@ -24025,6 +24060,7 @@ var SensitivityScanConfigError, PATH_SHAPE_RES;
 var init_sensitivity_scan = __esm(() => {
   init_eval_capture_scrub();
   init_secret_scan();
+  init_harvest_lint();
   init_render();
   SensitivityScanConfigError = class SensitivityScanConfigError extends Error {
     constructor(message, options) {
@@ -24289,7 +24325,12 @@ async function applyCoreSensitivity(pages) {
   const withheld = [];
   for (const page of pages) {
     const findings = scanSensitive(page.rendered, config);
-    const redactable = new Set(findings.filter((f) => REDACT_IN_PLACE.has(f.family)).map((f) => f.fingerprint));
+    const found = new Set(findings.map((f) => f.fingerprint));
+    const fingerprintIn = (text, f) => fingerprintValue(text.slice(f.start, f.end)).fingerprint;
+    const redactable = new Set([
+      ...findings.filter((f) => REDACT_IN_PLACE.has(f.family)).map((f) => f.fingerprint),
+      ...findPii(page.rendered).filter((f) => f.family === "email").map((f) => fingerprintIn(page.rendered, f))
+    ]);
     const blocking = findings.find((f) => !REDACT_IN_PLACE.has(f.family) && !redactable.has(f.fingerprint));
     if (blocking) {
       withheld.push({ source_id: page.source_id, slug: page.slug, family: blocking.family });
@@ -24300,7 +24341,7 @@ async function applyCoreSensitivity(pages) {
       continue;
     }
     let text = page.compiled_truth;
-    for (const f of findPii(text).filter((x) => x.family === "email" || x.family === "phone").sort((a, b) => b.start - a.start)) {
+    for (const f of findPii(text).filter((x) => x.family === "phone" || x.family === "email" && found.has(fingerprintIn(page.compiled_truth, x))).sort((a, b) => b.start - a.start)) {
       text = `${text.slice(0, f.start)}[redacted ${f.family}]${text.slice(f.end)}`;
     }
     for (const re of PATH_SHAPE_RES)
@@ -24364,7 +24405,7 @@ var init_core_memory = __esm(() => {
     maxChars: "memory.core.max_chars",
     remoteEdit: "memory.core.remote_edit"
   };
-  REDACT_IN_PLACE = new Set(["pii:email", "pii:phone", "path"]);
+  REDACT_IN_PLACE = new Set(["pii:phone", "path"]);
 });
 
 // src/core/context/compiled-withdrawal-digest.ts
@@ -27917,6 +27958,7 @@ __export(exports_session_state, {
   getSessionContextStateWithManifest: () => getSessionContextStateWithManifest,
   readDeltaSessionState: () => readDeltaSessionState,
   resolveClientId: () => resolveClientId,
+  sessionStateUnread: () => sessionStateUnread,
   upsertSessionContextState: () => upsertSessionContextState
 });
 function resolveClientId(clientId) {
@@ -28138,7 +28180,7 @@ async function gcSessionContextState(engine, olderThanDays = 7, maxRowsPerClient
          AND ranked.rn > $1`, [String(Math.max(1, Math.floor(maxRowsPerClient)))]);
   } catch {}
 }
-var LOCAL_CLIENT_SENTINEL = "local", ID_MAX_LEN = 200, ISO_US = (col) => `to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`, CHECKPOINT_MANIFEST_CAP = 20, MAX_ROWS_PER_CLIENT = 1000;
+var LOCAL_CLIENT_SENTINEL = "local", ID_MAX_LEN = 200, ISO_US = (col) => `to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`, CHECKPOINT_MANIFEST_CAP = 20, sessionStateUnread = (read) => read !== null && read.state === null && read.checkpointLinks === null, MAX_ROWS_PER_CLIENT = 1000;
 var init_session_state = __esm(() => {
   init_engine_capabilities();
   init_read_only_state();

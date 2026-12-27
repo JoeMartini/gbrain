@@ -38,6 +38,7 @@ import { timelineScopeLabel } from '../core/timeline-grading.ts';
 import type { BrainEngine } from '../core/engine.ts';
 import { OperationError, type OperationMeta, opError, opOwnsSource } from '../core/ops/contract.ts';
 import { cliOps } from './op-manifest.ts';
+import { enterCommandSpendRun, nameSpendRunEngine } from '../core/spend-hook/setting.ts';
 import { openRequestConfigSnapshot, withoutRequestConfigSnapshot } from '../core/config-snapshot.ts';
 import { resolveSourceIdEngineFree } from '../core/source-resolver.ts';
 import { installCliRoutingFor, noteResolvedBrain } from './fix-routing-provider.ts';
@@ -78,7 +79,7 @@ import { printRouterHelp } from './router-help.ts';
 import { strictArgsRefusal, strictSpecFor } from './strict-args.ts';
 import { migrationCliArgumentError } from '../core/embedding-migration-cli.ts';
 import { VERSION } from '../version.ts';
-import { armCliTelemetryExitHook, recordCliExitOnce } from './telemetry-hook.ts';
+import { armCliTelemetryExitHook, recordCliExitOnce } from './telemetry-hook.ts'; import { noteFirstRun } from '../core/telemetry/new-install.ts';
 import { bigintToStringReplacer } from '../core/utils.ts';
 import {
   CLI_ONLY,
@@ -304,6 +305,7 @@ async function main() {
   // The stripped argv is what the command sees.
   const rawArgs = process.argv.slice(2);
   const { cliOpts, rest: args } = parseGlobalFlags(rawArgs);
+  noteFirstRun(args[0], rawArgs); // before anything of gbrain's is written
   if (hasDryRunFlag(rawArgs)) cliOpts.rawDryRun = true;
   setCliOptions(cliOpts);
   let command = args[0];
@@ -368,7 +370,7 @@ async function main() {
   const routed = routeCommand(command, args.slice(1));
   command = routed.command;
   let subArgs = routed.subArgs;
-  dispatchedCommand = command; dispatchedArgs = subArgs;
+  dispatchedCommand = command; dispatchedArgs = subArgs; enterCommandSpendRun(command, subArgs);
   if (cliOpts.as !== undefined && !helpRequested) (await import('./as-preview.ts')).refuseAsOutsideOperations(command, subArgs, !CLI_ONLY.has(command) && (cliOps.has(command) || cliAliases.has(command))); // GBRA-218
   if (cliOpts.room !== undefined && !helpRequested && (CLI_ONLY.has(command) || !(cliOps.has(command) || cliAliases.has(command)))) process.stderr.write((await import('./room.ts')).roomNotMarkedLine(shownCommand(command))); // GBRA-498: never refused
   {
@@ -558,6 +560,7 @@ async function runSharedOperation(command: string, subArgs: string[], cliOpts: C
   (await import('../core/persistence/claim-phase.ts')).markOneShotCommand();
   // Shared operations (fall through to aliases, e.g. link-add -> add_link)
   const meta = command === 'episodes' ? { name: 'episode_query' } : cliOps.get(command) ?? cliAliases.get(command);
+  if (command === 'enrich') exitCliError(usageError('gbrain enrich was removed because it could replace what you wrote on a page. Ask your agent to fill in thin pages from your notes; gbrain learned names them.', 'Run `gbrain learned`.', { code: 'unknown_command' }), command);
   if (!meta) exitCliError(usageError(`Unknown command: ${shownCommand(command)}`, 'Run `gbrain --help` for available commands.', { code: 'unknown_command' }), shownCommand(command));
   const { loadOperation } = await import('../core/operation-load.ts');
   const op = (await loadOperation(meta.name))!;
@@ -1783,7 +1786,6 @@ const THIN_CLIENT_REFUSE_HINTS: Record<string, string> = {
   embeddings: 'embeddings enable changes the brain host config. Run `gbrain embeddings enable` (or the readiness fix) on the host machine.',
   extract: 'extract runs on the host. Run `gbrain extract` or `gbrain cycle` on the host machine.',
   'extract-conversation-facts': 'extract-conversation-facts runs on the host (requires local engine + chat gateway). Run on the host machine.',
-  enrich: 'enrich runs on the host (requires local engine + chat gateway for grounded synthesis). Run on the host machine.',
   migrate: "migrate runs on the host's local engine. Run on the host machine.",
   'retrieval-upgrade': "retrieval-upgrade (embedding migration) rebuilds the host brain's schema + re-embeds. Run on the host machine.",
   'apply-migrations': 'schema migrations run on the host. SSH and run there.',
@@ -2238,16 +2240,6 @@ async function routeEngineFreeHelp(command: string, args: string[]): Promise<boo
   if (command === 'capture' && (args.includes('--help') || args.includes('-h'))) {
     const { runCapture } = await import('../commands/capture.ts');
     await runCapture(null, args);
-    return true;
-  }
-
-  // v0.41.39 (#1700): same pattern for `enrich --help`. enrich is in
-  // CLI_ONLY_SELF_HELP so the generic stub stays out of the way; this
-  // pre-engine-bind branch exposes the HELP constant without a configured
-  // brain. runEnrich's --help path returns before touching the engine.
-  if (command === 'enrich' && (args.includes('--help') || args.includes('-h'))) {
-    const { runEnrich } = await import('../commands/enrich.ts');
-    await runEnrich(null as never, args);
     return true;
   }
 
@@ -2769,7 +2761,7 @@ async function connectEngine(opts?: EngineConnectOptions): Promise<BrainEngine> 
 
 /** Startup after the probe-only connect: migrations, retired-marker cleanup, DB-plane config merge. Mounts: none. */
 async function completeEngineStartup(engine: BrainEngine, opts: EngineConnectOptions = {}): Promise<void> {
-  const config = SELECTED_CONFIG_BY_ENGINE.get(engine); if (!config || MOUNT_ENGINES.has(engine)) return;
+  nameSpendRunEngine(engine); const config = SELECTED_CONFIG_BY_ENGINE.get(engine); if (!config || MOUNT_ENGINES.has(engine)) return;
   // #12629: refuse bare DATABASE_URL pointing at a foreign app schema BEFORE readOnly return and notice-swallowing try/catch.
   if (!opts.probeOnly || opts.readOnly || isReadOnlyEngine(engine)) await (await import('../core/foreign-database-guard.ts')).assertNotForeignDatabase(engine, { source: getDbUrlSource() });
   if (opts.probeOnly || opts.readOnly || isReadOnlyEngine(engine)) { await (await import('./db-plane-config.ts')).mergeDbPlaneConfig(engine, config, MERGED_CONFIG_BY_ENGINE, { allowInvalidModels: dispatchedCommand === 'config' || dispatchedCommand === 'models' || dispatchedCommand === 'doctor' }); return; }
@@ -2817,6 +2809,13 @@ async function completeEngineStartup(engine: BrainEngine, opts: EngineConnectOpt
     if (!['serve', 'policy', 'doctor'].includes(dispatchedCommand)) throw opError('unavailable', message, 'Nothing ran. Try again; if it keeps failing, run gbrain doctor --json.');
     process.stderr.write(`[policy] ${message}\n`);
   }
+  // Before this process's first paid call: limits the user set in GBrain are copied to the program `spend.hook` runs, once per brain and machine.
+  try {
+    const moved = await (await import('../core/spend-hook/move-caps.ts')).moveUserCaps(engine, MERGED_CONFIG_BY_ENGINE.get(engine) ?? config, opts.oneShotRead);
+    if (moved) writeCliNotice({ code: 'spend_limits_moved', kind: 'safety', why: 'The spending limits set in GBrain, and the program that takes them over.', user_message: moved });
+    const ends = (await import('../core/spend-hook/removal.ts')).flagEndsNotice(process.argv.slice(2));
+    if (ends) writeCliNotice({ code: 'spend_limits_end', kind: 'safety', why: 'A dollar limit typed for this command, and when GBrain stops keeping it.', user_message: ends });
+  } catch { /* the settings couldn't be read: GBrain's own limits still hold, and the next command tries again */ }
 
   // The one-time behavior-change disclosure on the CLI channel (stderr). `serve`
   // delivers it per MCP channel; `doctor` reads it without marking it shown.

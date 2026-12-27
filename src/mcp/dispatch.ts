@@ -8,6 +8,7 @@
 
 import { settleSavedKeyModels } from '../core/ai/gateway.ts';
 import { remoteAccessRefusal } from './engine-access-refusal.ts'; import { continuityWorkerRefusal } from './continuity-guard.ts';
+import { randomUUID } from 'node:crypto';
 import { formatLibraryEvidenceBlock } from '../core/libraries/render.ts';
 import { savedFactsNoticeBlock, wholeItemsWithin, type SavedFactNotice } from './saved-facts-notice.ts';
 import { writeReceiptCapacityNotices } from '../core/persistence/capacity-snapshot.ts';
@@ -20,7 +21,7 @@ import { asSegmentedWriteRefusal } from '../core/page-body/page-shape.ts';
 import type { Operation, OperationMeta } from '../core/ops/contract.ts';
 import { withRequestConfigSnapshot, withoutRequestConfigSnapshot } from '../core/config-snapshot.ts';
 import { currentCallerAccess, withCallerAccess } from '../core/search/private-visibility.ts';
-import { appliedAccessSummary, boundIdentity, identityLookupUnavailable, remoteCallerAccess } from '../core/access/caller.ts';
+import { appliedAccessSummary, boundIdentity, identityLookupUnavailable, remoteCallerAccess, requireStdioMember, stdioBindingUnread } from '../core/access/caller.ts';
 import { credentialScopeFor, requesterScopeGate, requesterScopeRefuses, requiresRequesterScope, withServesReread, type RequesterScopeNotice } from '../core/access/requester-scope.ts';
 import type { GuestChannels } from '../core/guests/admission.ts';
 import { assessRoom, readRoomDeclaration, roomResponseCapNotice, withUnjudgedLibraries, type RoomChannels, type RoomDeclaration } from '../core/access/room.ts';
@@ -77,6 +78,7 @@ import { fitRefusalNotices, frameOverCap, resultTooLargeError } from '../core/eg
 import { egressAccessMeta, hotMemoryOnIn, includeFullMeta, includeMetaIn, leanResponseMeta, resolveDispatchMetaMode, stripResponseMetaParams } from '../core/lean-meta.ts';
 import { withRemoteCaller } from '../core/remote-caller.ts';
 import { paidCallerId, paidCallsOffAtStart, paidCallsOffNotice, withPaidCallsOff, type PaidCallsOffScope } from '../core/paid-calls-off.ts';
+import { withSpendRun } from '../core/spend-hook/setting.ts';
 import { isAIInvocationPolicyError } from '../core/ai/invocation-guard.ts';
 import { countOperation } from '../core/telemetry/client.ts';
 import { budgetMcpRecallResult } from './recall-inline-budget.ts';
@@ -1044,7 +1046,9 @@ export async function dispatchToolCall(
   const resolved: DispatchOpts = { ...opts, includeMeta: fullMeta, ...(opts.metaHook && (!wantHotMemory || isWorkOperation(name) || isWorkOnly(opts.auth)) ? { metaHook: undefined } : {}) };
   // GBRA-218: a remote call also carries its credential's member identity, which every caller-aware read checks page readers against.
   // GBRA-231: or the audience a shared agent's harness asserts, resolved (and refused) on every call before any work.
-  const run = async () => {
+  const run = () => withSpendRun({ id: `call:${randomUUID()}`, command: name, source: opts.sourceId ?? null, engine,
+    remote: opts.remote !== false, client: opts.auth ? paidCallerId(opts.auth) : null }, runCall);
+  const runCall = async () => {
     if (opts.remote === false) return qmMemoryToolResult(name, await withCallerAccess({ privateReadableSources: [], privateFactSources: [] }, () => withRequestIdentityMemo(() => dispatchResolvedCall(engine, name, params, resolved))));
     // GST-359 C1: or the person a trusted system attests (x-qm-actor), decided here too, before any work (access/actor.ts).
     let audience: AudiencePrincipal[] | null = null;
@@ -1059,6 +1063,8 @@ export async function dispatchToolCall(
       audience: [...(attested?.access?.audience ?? audience ?? [])], transport: opts.transport ?? 'unknown',
       principal: opts.auth?.principal ? `${opts.auth.principal.kind}:${opts.auth.principal.id}` : opts.transport === 'stdio' ? 'local_stdio' : 'unknown',
       ...(actorNamed ? { actor: { system: 'qm', ...(header && EXTERNAL_ID_RE.test(header) ? { external_id: header } : {}), ...(reason ? { reason } : {}) } } : {}) });
+    // An op this connection cannot reach (hidden by its surface, localOnly off stdio, or cliOnly over MCP) keeps its own refusal instead of the access ones below.
+    const reachable = !!op && (!opts.allowedOps || opts.allowedOps.has(name)) && (!op.localOnly || opts.transport === 'stdio') && !op.cliOnly;
     try {
       if (audienceInArguments(args)) throw audienceInArgumentsError();
       audience = parseAudience(opts.onBehalfOf);
@@ -1067,16 +1073,16 @@ export async function dispatchToolCall(
       // GST-1158 E1: an attested read that names sources reads as the scope (access/scope-read.ts), or as the person on an attest_read person credential.
       readMode = attested?.actor ? attestedReadMode(name, attested.params, attested.read) : null;
       if (readMode === 'scope' && attested?.access?.labelledOnly) throw scopeReadLabelledOnlyRefused(name);
-      access = readMode === 'scope' ? await scopeReadAccess(engine) : attested?.access ?? await remoteCallerAccess(engine, opts.auth, privateSources, opts.transport, audience, opts.transport === 'stdio' && !opts.auth ? opts.stdioMember : undefined, readOnly);
+      access = readMode === 'scope' ? await scopeReadAccess(engine) : attested?.access ?? await remoteCallerAccess(engine, opts.auth, privateSources, opts.transport, audience, opts.transport === 'stdio' && !opts.auth ? opts.stdioMember : undefined, readOnly, name === 'whoami' || !reachable);
       // GBRA-284: an attested call reads its grant minus other members' personal sources, a scope read minus every personal source (access/member-sources.ts).
       if (attested?.actor) scoped = await attestedReadScope(engine, resolved, attested.actor.member, readMode === 'scope');
       // GST-3747: a read of the federated floor drops the personal sources of anyone but the key's member and, for an on_behalf_of audience, of anyone but each person it names.
       else if (readOnly || op?.scope === 'read') scoped = await memberFloorScope(engine, resolved, async () => boundMemberId(await boundIdentity(engine, opts.auth, opts.transport, opts.transport === 'stdio' && !opts.auth ? opts.stdioMember : undefined)), audience);
+      // GST-7150: whoami still explains a stdio binding whose member is not enabled, without that connection's hot memory.
+      if (name === 'whoami' && scoped.metaHook && opts.transport === 'stdio' && !opts.auth && !await requireStdioMember(engine, opts.stdioMember).then(() => true, () => false)) scoped = { ...scoped, metaHook: undefined };
       if (roomDeclaration) scoped = { ...scoped, roomDeclaration, roomAttested: !!attested?.actor };
       if (opts.enforcedMember || currentScopedGrant()) access = { ...access, hidePrivate: true, owner: false, privateReadableSources: [], ...(currentScopedGrant() ? { strictScopedPrivacy: true, remotePolicy: { ...(access.remotePolicy ?? { restricted: true }), privacyRelaxed: false } } : {}) };
       // GST-363: on a brain that serves several people, a read from a connection bound to nobody is refused (or, in its grace, noticed) before any work.
-      // An op this connection cannot reach (hidden by its surface, localOnly off stdio, or cliOnly over MCP) keeps its own refusal instead.
-      const reachable = !!op && (!opts.allowedOps || opts.allowedOps.has(name)) && (!op.localOnly || opts.transport === 'stdio') && !op.cliOnly;
       try {
         if (!attested?.actor && !currentScopedGrant() && reachable && requiresRequesterScope(op, opts.auth)) {
           const credential = opts.auth ? await credentialScopeFor(engine, opts.auth) : undefined;
@@ -1098,8 +1104,9 @@ export async function dispatchToolCall(
         scoped = { ...scoped, publishGates: { ...scoped.publishGates, [EPISODES_PUBLISH_GATE_KEY]: true } };
       }
     } catch (thrown) {
+      if (stdioBindingUnread(thrown)) return errorResult(thrown, opts, { op: name });
       const e = identityLookupUnavailable(thrown) ?? thrown;
-      if (name === EPISODE_QUERY_OP_NAME && (!opts.allowedOps || opts.allowedOps.has(name)) && !(e instanceof OperationError && (e.code === 'requester_scope_required' || e.code === 'requester_scope_unknown'))) {
+      if (name === EPISODE_QUERY_OP_NAME && (!opts.allowedOps || opts.allowedOps.has(name)) && !(e instanceof OperationError && (e.code === 'requester_scope_required' || e.code === 'requester_scope_unknown' || e.code === 'access_member_disabled'))) {
         return errorResult(await episodeRefusal(engine, opts), opts, { op: name });
       }
       if (!(e instanceof OperationError) || !/^(on_behalf_of_|actor_|requester_scope_(required|unknown)$)/.test(String(e.code))) {

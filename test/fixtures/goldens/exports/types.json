@@ -884,7 +884,7 @@
           "readLivePageIdBySlug: (slug: string, sourceId: string) => Promise<number | null>",
           "readLiveStoredBody: (sourceId: string, slug: string, lock?: boolean) => Promise<StoredBodyRow | null>",
           "readLiveSyncPassRows: <V = Record<string, unknown>>(sourceIds: readonly string[] | null) => Promise<Array<SyncPassRowRead<V> & { source_id: string; }>>",
-          "readLocalWriterRow: (id: string, opts?: { lock?: boolean; }) => Promise<LocalWriterRow | undefined>",
+          "readLocalWriterRow: (id: string, opts?: { lock?: boolean; configKey?: string; }) => Promise<LocalWriterRow | undefined>",
           "readLongPageSizes: (ids: readonly number[], scope: PageReadScope, opts: { includeTimeline: boolean; }) => Promise<LongPageSizeRow[]>",
           "readManagedModeRows: () => Promise<Array<{ enabled: unknown; }>>",
           "readManifest: (pageId: number, opts?: { generation?: number; stagingId?: string; region?: BodyRegion; lastN?: number; }) => Promise<ManifestRow[]>",
@@ -1526,7 +1526,7 @@
         "kind": "variable",
         "name": "DEGRADED_REASONS",
         "signature": [
-          "readonly [\"no_provider\", \"paid_calls_off\", \"provider_error\", \"timeout\", \"variant_embed_failed\", \"original_embed_failed\", \"first_result_truncated\", \"no_key\", \"empty_result_set\", \"malformed_shape\", \"budget\", \"rate_limited\", \"unreachable\", \"auth\", \"candidate_budget\", \"bounds_exceeded\", \"iterative_scan_unavailable\", \"egress_denied\", \"embedding_disabled\", \"skipped_after_timeout\"]"
+          "readonly [\"no_provider\", \"paid_calls_off\", \"spend_hook\", \"provider_error\", \"timeout\", \"variant_embed_failed\", \"original_embed_failed\", \"first_result_truncated\", \"no_key\", \"empty_result_set\", \"malformed_shape\", \"budget\", \"rate_limited\", \"unreachable\", \"auth\", \"candidate_budget\", \"bounds_exceeded\", \"iterative_scan_unavailable\", \"egress_denied\", \"embedding_disabled\", \"skipped_after_timeout\"]"
         ]
       },
       {
@@ -1540,7 +1540,7 @@
         "kind": "type",
         "name": "DegradedReason",
         "signature": [
-          "\"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\""
+          "\"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"spend_hook\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\""
         ]
       },
       {
@@ -1553,7 +1553,7 @@
       {
         "kind": "interface",
         "members": [
-          "reason?: \"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\" | undefined",
+          "reason?: \"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"spend_hook\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\" | undefined",
           "stage: \"budget_dropped_all\" | \"budget_truncated\" | \"cache_prestamp\" | \"contested_unavailable\" | \"embed_timeout\" | \"embed_unavailable\" | \"entity_lookup_failed\" | \"expansion_failed\" | \"expansion_partial\" | \"fact_observed_date_unavailable\" | \"facts_history_unavailable\" | \"keyword_arm_failed\" | \"keyword_candidates_incomplete\" | \"keyword_count_unavailable\" | \"keyword_relaxed_carried\" | \"keyword_zero\" | \"projection_by_design\" | \"projection_pending\" | \"projection_status_unknown\" | \"rerank_failed\" | \"rerank_passthrough\" | \"reranker_skipped\" | \"rescore_skipped\" | \"safe_index_pending\" | \"saved_facts_withheld\" | \"steps_failed\" | \"steps_incomplete\" | \"supersede_chain_truncated\" | \"supersede_check_failed\" | \"title_arm_failed\" | \"vector_arm_failed\" | \"vector_candidates_incomplete\""
         ],
         "name": "DegradedStageEntry"
@@ -2855,6 +2855,7 @@
           "private engineSql",
           "private engineSqlOn",
           "private engineSqlRead",
+          "private filterShare",
           "private getBulkRetryOpts",
           "private home",
           "private jitOffRead",
@@ -2883,6 +2884,7 @@
           "private vectorIterativeScan",
           "private vectorIterativeScanSupported",
           "private vectorScope",
+          "private vectorSearchEstimates",
           "private withScopedReadTransaction",
           "private writeMiscRead",
           "private writeMiscReads",
@@ -3023,7 +3025,7 @@
           "readLivePageIdBySlug: (slug: string, sourceId: string) => Promise<number | null>",
           "readLiveStoredBody: (sourceId: string, slug: string, lock?: boolean) => Promise<StoredBodyRow | null>",
           "readLiveSyncPassRows: <V = Record<string, unknown>>(sourceIds: readonly string[] | null) => Promise<(SyncPassRowRead<V> & { source_id: string; })[]>",
-          "readLocalWriterRow: (id: string, opts?: { lock?: boolean; }) => Promise<LocalWriterRow | undefined>",
+          "readLocalWriterRow: (id: string, opts?: { lock?: boolean; configKey?: string; }) => Promise<LocalWriterRow | undefined>",
           "readLongPageSizes: (ids: readonly number[], scope: PageReadScope, opts: { includeTimeline: boolean; }) => Promise<LongPageSizeRow[]>",
           "readManagedModeRows: () => Promise<{ enabled: unknown; }[]>",
           "readManifest: (pageId: number, opts?: { generation?: number; stagingId?: string; region?: BodyRegion; lastN?: number; }) => Promise<ManifestRow[]>",
@@ -4732,7 +4734,8 @@
           "job_id?: string | number | undefined",
           "job_name?: string | undefined",
           "phase?: string | undefined",
-          "request_id?: string | undefined"
+          "request_id?: string | undefined",
+          "source_id?: string | undefined"
         ],
         "name": "AIAttribution"
       },
@@ -4741,8 +4744,9 @@
         "members": [
           "cacheWriteTtl?: \"5m\" | \"1h\" | undefined",
           "deferSettle?: boolean | undefined",
+          "estimatedCostUsd?: number | undefined",
           "estimatedInputTokens?: number | undefined",
-          "kind: \"embedding\" | \"rerank\" | \"chat\" | \"transcription\" | \"multimodal\" | \"decide\"",
+          "kind: \"chat\" | \"decide\" | \"embedding\" | \"multimodal\" | \"rerank\" | \"transcription\" | \"web_search\"",
           "maxInputTokens?: number | undefined",
           "maxOutputTokens?: number | undefined",
           "model: string",
@@ -4902,6 +4906,13 @@
         "name": "withAIInvocationPreflight",
         "signature": [
           "<T>(preflight: (call: AIInvocation) => Promise<void>, run: () => Promise<T>, opts?: { keepRetries?: boolean; }) => Promise<T>"
+        ]
+      },
+      {
+        "kind": "function",
+        "name": "withSpendHook",
+        "signature": [
+          "<T>(call: AIInvocation, run: () => Promise<T>, usage: (result: T) => AIInvocationUsage | null | Promise<AIInvocationUsage | null>, rejected?: (error: unknown) => AIInvocationUsage | null) => Promise<T>"
         ]
       }
     ],
@@ -5065,6 +5076,7 @@
           "self_upgrade?: { mode?: \"auto\" | \"notify\" | \"off\"; channel?: \"stable\" | \"alpha\" | \"latest\"; mode_prompted?: boolean; quiet_hours?: { start?: number; end?: number; tz?: string; }; failed_versions?: string[]; attempting_version?: string; last_check_ts?: number; last_applied_version?: string; autopilot_launcher?: \"external\"; serve_launcher?: \"external\"; worker_launcher?: \"external\"; } | undefined",
           "serve_cli_socket?: boolean | undefined",
           "serve_vector_prewarm?: boolean | undefined",
+          "spend?: { hook?: string[]; } | undefined",
           "storage?: unknown",
           "together_api_key?: string | undefined",
           "voyage_api_key?: string | undefined"
@@ -6723,7 +6735,7 @@
           "readLivePageIdBySlug: (slug: string, sourceId: string) => Promise<number | null>",
           "readLiveStoredBody: (sourceId: string, slug: string, lock?: boolean) => Promise<StoredBodyRow | null>",
           "readLiveSyncPassRows: <V = Record<string, unknown>>(sourceIds: readonly string[] | null) => Promise<Array<SyncPassRowRead<V> & { source_id: string; }>>",
-          "readLocalWriterRow: (id: string, opts?: { lock?: boolean; }) => Promise<LocalWriterRow | undefined>",
+          "readLocalWriterRow: (id: string, opts?: { lock?: boolean; configKey?: string; }) => Promise<LocalWriterRow | undefined>",
           "readLongPageSizes: (ids: readonly number[], scope: PageReadScope, opts: { includeTimeline: boolean; }) => Promise<LongPageSizeRow[]>",
           "readManagedModeRows: () => Promise<Array<{ enabled: unknown; }>>",
           "readManifest: (pageId: number, opts?: { generation?: number; stagingId?: string; region?: BodyRegion; lastN?: number; }) => Promise<ManifestRow[]>",
@@ -10399,7 +10411,7 @@
         "kind": "type",
         "name": "ErrorCode",
         "signature": [
-          "\"bucket_not_found\" | \"budget_unsatisfiable\" | \"cancelled\" | \"checkpoint_validation_timeout\" | \"connection_inherited_read_only\" | \"connector_account_changed\" | \"connector_fence_below_timeline\" | \"connector_holds_exhausted\" | \"connector_intent_outdated\" | \"core_budget_exceeded\" | \"core_delete_owner_only\" | \"core_mark_owner_only\" | \"core_remote_edit_refused\" | \"database_error\" | \"embedding_budget_below_worst_case\" | \"embedding_failed\" | \"extraction_failed\" | \"fact_already_expired\" | \"fact_not_found\" | \"fence_unrenderable\" | \"idempotency_conflict\" | \"invalid_connector_text\" | \"invalid_params\" | \"invalid_source_uri\" | \"not_found\" | \"owner_marker_missing\" | \"owner_unavailable\" | \"page_body_rows_unreadable\" | \"page_body_segmented\" | \"page_identity_changed\" | \"page_not_found\" | \"permission_denied\" | \"preparation_stalled\" | \"provenance_required\" | \"purged_content\" | \"queue_capacity\" | \"rate_limited\" | \"readers_noncanonical\" | \"recovery_required\" | \"request_too_large\" | \"response_too_large\" | \"revision_changed\" | \"revision_conflict\" | \"revision_required\" | \"scope_denied\" | \"skill_bundle_required\" | \"source_changed\" | \"source_writeback_required\" | \"storage_error\" | \"tail_changed\" | \"take_row_collision\" | \"timeline_rows_would_be_removed\" | \"trust_lowering_refused\" | \"unavailable\" | \"unknown_transport\" | \"unsupported_mutation_protocol\" | \"write_capacity_backpressure\" | \"write_claim_lost\" | \"write_interrupted\" | \"write_outcome_unknown\" | \"write_pending\" | \"write_quota_exhausted\" | \"write_quota_insufficient\" | \"writer_admin_locked\" | \"writer_coordinator_required\" | \"writer_identity_invalid\" | \"writer_lock_unavailable\" | \"writer_not_initialized\" | \"writer_not_quiesced\" | \"writer_pool_capacity\" | \"writer_registration_required\" | \"writer_upgrade_required\" | (string & {})"
+          "\"bucket_not_found\" | \"budget_unsatisfiable\" | \"cancelled\" | \"checkpoint_validation_timeout\" | \"connection_inherited_read_only\" | \"connector_account_changed\" | \"connector_fence_below_timeline\" | \"connector_holds_exhausted\" | \"connector_intent_outdated\" | \"core_budget_exceeded\" | \"core_delete_owner_only\" | \"core_mark_owner_only\" | \"core_remote_edit_refused\" | \"database_error\" | \"embedding_budget_below_worst_case\" | \"embedding_failed\" | \"extraction_failed\" | \"fact_already_expired\" | \"fact_not_found\" | \"fence_unrenderable\" | \"idempotency_conflict\" | \"invalid_connector_text\" | \"invalid_params\" | \"invalid_source_uri\" | \"not_found\" | \"owner_marker_missing\" | \"owner_unavailable\" | \"page_body_rows_unreadable\" | \"page_body_segmented\" | \"page_identity_changed\" | \"page_not_found\" | \"permission_denied\" | \"preparation_stalled\" | \"provenance_required\" | \"purged_content\" | \"queue_capacity\" | \"rate_limited\" | \"readers_noncanonical\" | \"recovery_required\" | \"request_too_large\" | \"response_too_large\" | \"revision_changed\" | \"revision_conflict\" | \"revision_required\" | \"scope_denied\" | \"skill_bundle_required\" | \"source_changed\" | \"source_writeback_required\" | \"storage_error\" | \"tail_changed\" | \"take_row_collision\" | \"timeline_rows_would_be_removed\" | \"trust_lowering_refused\" | \"unavailable\" | \"unknown_transport\" | \"unsupported_mutation_protocol\" | \"withdrawal_capacity\" | \"write_capacity_backpressure\" | \"write_claim_lost\" | \"write_interrupted\" | \"write_outcome_unknown\" | \"write_pending\" | \"write_quota_exhausted\" | \"write_quota_insufficient\" | \"writer_admin_locked\" | \"writer_coordinator_required\" | \"writer_identity_invalid\" | \"writer_lock_unavailable\" | \"writer_not_initialized\" | \"writer_not_quiesced\" | \"writer_pool_capacity\" | \"writer_registration_required\" | \"writer_upgrade_required\" | (string & {})"
         ]
       },
       {
@@ -10534,11 +10546,11 @@
           "stack?: string | undefined",
           "suggestion?: string | undefined",
           "syncRefusal?: Record<string, unknown> | undefined",
-          "toJSON: () => { contract_version?: 1; not_admitted?: boolean; retryable?: boolean; writable_source_ids?: string[]; withdrawn?: WithdrawnDetail; fence_issues?: Record<string, unknown>[]; fence?: Record<string, unknown>; notices?: unknown[]; fix?: unknown; why?: string; reason?: string; write_error?: \"cancelled\" | \"checkpoint_validation_timeout\" | \"connection_inherited_read_only\" | \"connector_account_changed\" | \"connector_fence_below_timeline\" | \"connector_holds_exhausted\" | \"connector_intent_outdated\" | \"core_budget_exceeded\" | \"core_delete_owner_only\" | \"core_mark_owner_only\" | \"core_remote_edit_refused\" | \"fact_already_expired\" | \"fence_unrenderable\" | \"idempotency_conflict\" | \"invalid_connector_text\" | \"invalid_params\" | \"invalid_source_uri\" | \"not_found\" | \"owner_marker_missing\" | \"owner_unavailable\" | \"page_body_rows_unreadable\" | \"page_body_segmented\" | \"page_identity_changed\" | \"page_not_found\" | \"permission_denied\" | \"preparation_stalled\" | \"purged_content\" | \"queue_capacity\" | \"readers_noncanonical\" | \"recovery_required\" | \"request_too_large\" | \"response_too_large\" | \"revision_changed\" | \"revision_conflict\" | \"revision_required\" | \"scope_denied\" | \"skill_bundle_required\" | \"source_changed\" | \"source_writeback_required\" | \"storage_error\" | \"tail_changed\" | \"take_row_collision\" | \"timeline_rows_would_be_removed\" | \"trust_lowering_refused\" | \"unsupported_mutation_protocol\" | \"write_capacity_backpressure\" | \"write_claim_lost\" | \"write_interrupted\" | \"write_outcome_unknown\" | \"write_pending\" | \"write_quota_exhausted\" | \"write_quota_insufficient\" | \"writer_admin_locked\" | \"writer_coordinator_required\" | \"writer_identity_invalid\" | \"writer_lock_unavailable\" | \"writer_not_initialized\" | \"writer_not_quiesced\" | \"writer_pool_capacity\" | \"writer_registration_required\" | \"writer_upgrade_required\"; request_id?: string; write_request?: WriteReceipt; error: ErrorCode; code: string; message: string; suggestion: string | undefined; docs: string | undefined; detail: string | undefined; protocol_version: number | undefined; }",
+          "toJSON: () => { contract_version?: 1; not_admitted?: boolean; retryable?: boolean; writable_source_ids?: string[]; withdrawn?: WithdrawnDetail; fence_issues?: Record<string, unknown>[]; fence?: Record<string, unknown>; notices?: unknown[]; fix?: unknown; why?: string; reason?: string; write_error?: \"cancelled\" | \"checkpoint_validation_timeout\" | \"connection_inherited_read_only\" | \"connector_account_changed\" | \"connector_fence_below_timeline\" | \"connector_holds_exhausted\" | \"connector_intent_outdated\" | \"core_budget_exceeded\" | \"core_delete_owner_only\" | \"core_mark_owner_only\" | \"core_remote_edit_refused\" | \"fact_already_expired\" | \"fence_unrenderable\" | \"idempotency_conflict\" | \"invalid_connector_text\" | \"invalid_params\" | \"invalid_source_uri\" | \"not_found\" | \"owner_marker_missing\" | \"owner_unavailable\" | \"page_body_rows_unreadable\" | \"page_body_segmented\" | \"page_identity_changed\" | \"page_not_found\" | \"permission_denied\" | \"preparation_stalled\" | \"purged_content\" | \"queue_capacity\" | \"readers_noncanonical\" | \"recovery_required\" | \"request_too_large\" | \"response_too_large\" | \"revision_changed\" | \"revision_conflict\" | \"revision_required\" | \"scope_denied\" | \"skill_bundle_required\" | \"source_changed\" | \"source_writeback_required\" | \"storage_error\" | \"tail_changed\" | \"take_row_collision\" | \"timeline_rows_would_be_removed\" | \"trust_lowering_refused\" | \"unsupported_mutation_protocol\" | \"withdrawal_capacity\" | \"write_capacity_backpressure\" | \"write_claim_lost\" | \"write_interrupted\" | \"write_outcome_unknown\" | \"write_pending\" | \"write_quota_exhausted\" | \"write_quota_insufficient\" | \"writer_admin_locked\" | \"writer_coordinator_required\" | \"writer_identity_invalid\" | \"writer_lock_unavailable\" | \"writer_not_initialized\" | \"writer_not_quiesced\" | \"writer_pool_capacity\" | \"writer_registration_required\" | \"writer_upgrade_required\"; request_id?: string; write_request?: WriteReceipt; error: ErrorCode; code: string; message: string; suggestion: string | undefined; docs: string | undefined; detail: string | undefined; protocol_version: number | undefined; }",
           "why?: string | undefined",
           "withdrawn?: WithdrawnDetail | undefined",
           "writableSourceIds?: string[] | undefined",
-          "writeError?: \"cancelled\" | \"checkpoint_validation_timeout\" | \"connection_inherited_read_only\" | \"connector_account_changed\" | \"connector_fence_below_timeline\" | \"connector_holds_exhausted\" | \"connector_intent_outdated\" | \"core_budget_exceeded\" | \"core_delete_owner_only\" | \"core_mark_owner_only\" | \"core_remote_edit_refused\" | \"fact_already_expired\" | \"fence_unrenderable\" | \"idempotency_conflict\" | \"invalid_connector_text\" | \"invalid_params\" | \"invalid_source_uri\" | \"not_found\" | \"owner_marker_missing\" | \"owner_unavailable\" | \"page_body_rows_unreadable\" | \"page_body_segmented\" | \"page_identity_changed\" | \"page_not_found\" | \"permission_denied\" | \"preparation_stalled\" | \"purged_content\" | \"queue_capacity\" | \"readers_noncanonical\" | \"recovery_required\" | \"request_too_large\" | \"response_too_large\" | \"revision_changed\" | \"revision_conflict\" | \"revision_required\" | \"scope_denied\" | \"skill_bundle_required\" | \"source_changed\" | \"source_writeback_required\" | \"storage_error\" | \"tail_changed\" | \"take_row_collision\" | \"timeline_rows_would_be_removed\" | \"trust_lowering_refused\" | \"unsupported_mutation_protocol\" | \"write_capacity_backpressure\" | \"write_claim_lost\" | \"write_interrupted\" | \"write_outcome_unknown\" | \"write_pending\" | \"write_quota_exhausted\" | \"write_quota_insufficient\" | \"writer_admin_locked\" | \"writer_coordinator_required\" | \"writer_identity_invalid\" | \"writer_lock_unavailable\" | \"writer_not_initialized\" | \"writer_not_quiesced\" | \"writer_pool_capacity\" | \"writer_registration_required\" | \"writer_upgrade_required\" | undefined",
+          "writeError?: \"cancelled\" | \"checkpoint_validation_timeout\" | \"connection_inherited_read_only\" | \"connector_account_changed\" | \"connector_fence_below_timeline\" | \"connector_holds_exhausted\" | \"connector_intent_outdated\" | \"core_budget_exceeded\" | \"core_delete_owner_only\" | \"core_mark_owner_only\" | \"core_remote_edit_refused\" | \"fact_already_expired\" | \"fence_unrenderable\" | \"idempotency_conflict\" | \"invalid_connector_text\" | \"invalid_params\" | \"invalid_source_uri\" | \"not_found\" | \"owner_marker_missing\" | \"owner_unavailable\" | \"page_body_rows_unreadable\" | \"page_body_segmented\" | \"page_identity_changed\" | \"page_not_found\" | \"permission_denied\" | \"preparation_stalled\" | \"purged_content\" | \"queue_capacity\" | \"readers_noncanonical\" | \"recovery_required\" | \"request_too_large\" | \"response_too_large\" | \"revision_changed\" | \"revision_conflict\" | \"revision_required\" | \"scope_denied\" | \"skill_bundle_required\" | \"source_changed\" | \"source_writeback_required\" | \"storage_error\" | \"tail_changed\" | \"take_row_collision\" | \"timeline_rows_would_be_removed\" | \"trust_lowering_refused\" | \"unsupported_mutation_protocol\" | \"withdrawal_capacity\" | \"write_capacity_backpressure\" | \"write_claim_lost\" | \"write_interrupted\" | \"write_outcome_unknown\" | \"write_pending\" | \"write_quota_exhausted\" | \"write_quota_insufficient\" | \"writer_admin_locked\" | \"writer_coordinator_required\" | \"writer_identity_invalid\" | \"writer_lock_unavailable\" | \"writer_not_initialized\" | \"writer_not_quiesced\" | \"writer_pool_capacity\" | \"writer_registration_required\" | \"writer_upgrade_required\" | undefined",
           "writeRequest?: WriteReceipt | undefined"
         ],
         "name": "OperationError",
@@ -11602,7 +11614,7 @@
           "readLivePageIdBySlug: (slug: string, sourceId: string) => Promise<number | null>",
           "readLiveStoredBody: (sourceId: string, slug: string, lock?: boolean) => Promise<factsCycleImpl.StoredBodyRow | null>",
           "readLiveSyncPassRows: <V = Record<string, unknown>>(sourceIds: readonly string[] | null) => Promise<(syncHoldStoreImpl.SyncPassRowRead<V> & { source_id: string; })[]>",
-          "readLocalWriterRow: (id: string, opts?: { lock?: boolean; }) => Promise<persistenceStateImpl.LocalWriterRow | undefined>",
+          "readLocalWriterRow: (id: string, opts?: { lock?: boolean; configKey?: string; }) => Promise<persistenceStateImpl.LocalWriterRow | undefined>",
           "readLongPageSizes: (ids: readonly number[], scope: PageReadScope, opts: { includeTimeline: boolean; }) => Promise<cliReadsOpsImpl.LongPageSizeRow[]>",
           "readManagedModeRows: () => Promise<{ enabled: unknown; }[]>",
           "readManifest: (pageId: number, opts?: { generation?: number; stagingId?: string; region?: BodyRegion; lastN?: number; }) => Promise<ManifestRow[]>",
@@ -14464,7 +14476,7 @@
         "kind": "variable",
         "name": "DEGRADED_REASONS",
         "signature": [
-          "readonly [\"no_provider\", \"paid_calls_off\", \"provider_error\", \"timeout\", \"variant_embed_failed\", \"original_embed_failed\", \"first_result_truncated\", \"no_key\", \"empty_result_set\", \"malformed_shape\", \"budget\", \"rate_limited\", \"unreachable\", \"auth\", \"candidate_budget\", \"bounds_exceeded\", \"iterative_scan_unavailable\", \"egress_denied\", \"embedding_disabled\", \"skipped_after_timeout\"]"
+          "readonly [\"no_provider\", \"paid_calls_off\", \"spend_hook\", \"provider_error\", \"timeout\", \"variant_embed_failed\", \"original_embed_failed\", \"first_result_truncated\", \"no_key\", \"empty_result_set\", \"malformed_shape\", \"budget\", \"rate_limited\", \"unreachable\", \"auth\", \"candidate_budget\", \"bounds_exceeded\", \"iterative_scan_unavailable\", \"egress_denied\", \"embedding_disabled\", \"skipped_after_timeout\"]"
         ]
       },
       {
@@ -14478,7 +14490,7 @@
         "kind": "type",
         "name": "DegradedReason",
         "signature": [
-          "\"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\""
+          "\"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"spend_hook\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\""
         ]
       },
       {
@@ -14491,7 +14503,7 @@
       {
         "kind": "interface",
         "members": [
-          "reason?: \"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\" | undefined",
+          "reason?: \"auth\" | \"bounds_exceeded\" | \"budget\" | \"candidate_budget\" | \"egress_denied\" | \"embedding_disabled\" | \"empty_result_set\" | \"first_result_truncated\" | \"iterative_scan_unavailable\" | \"malformed_shape\" | \"no_key\" | \"no_provider\" | \"original_embed_failed\" | \"paid_calls_off\" | \"provider_error\" | \"rate_limited\" | \"skipped_after_timeout\" | \"spend_hook\" | \"timeout\" | \"unreachable\" | \"variant_embed_failed\" | undefined",
           "stage: \"budget_dropped_all\" | \"budget_truncated\" | \"cache_prestamp\" | \"contested_unavailable\" | \"embed_timeout\" | \"embed_unavailable\" | \"entity_lookup_failed\" | \"expansion_failed\" | \"expansion_partial\" | \"fact_observed_date_unavailable\" | \"facts_history_unavailable\" | \"keyword_arm_failed\" | \"keyword_candidates_incomplete\" | \"keyword_count_unavailable\" | \"keyword_relaxed_carried\" | \"keyword_zero\" | \"projection_by_design\" | \"projection_pending\" | \"projection_status_unknown\" | \"rerank_failed\" | \"rerank_passthrough\" | \"reranker_skipped\" | \"rescore_skipped\" | \"safe_index_pending\" | \"saved_facts_withheld\" | \"steps_failed\" | \"steps_incomplete\" | \"supersede_chain_truncated\" | \"supersede_check_failed\" | \"title_arm_failed\" | \"vector_arm_failed\" | \"vector_candidates_incomplete\""
         ],
         "name": "DegradedStageEntry"

@@ -38,6 +38,7 @@
  */
 
 import { observationDateLine, observationDateRule, resolveObservationDate, type ObservationDate } from '../ai/date-grounding.ts';
+import { isSpendHookStop } from '../spend-hook/setting.ts';
 import { isConsumerDateGroundingOn } from '../facts/extract.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import { BaseCyclePhase, CYCLE_DEADLINE_RESERVE_MS, type ScopedReadOpts, type BasePhaseOpts } from './base-phase.ts';
@@ -354,7 +355,7 @@ export const PROPOSE_TAKES_TYPES_KEY = 'cycle.propose_takes.types';
 
 /**
  * #5213: the page types propose_takes may scan, from `cycle.propose_takes.types`
- * (a JSON array of type names, the `cycle.enrich_thin.types` shape). Unset,
+ * (a JSON array of type names). Unset,
  * empty, unreadable or malformed means every type stays a candidate; a
  * malformed value also prints one stderr line so a typo is visible.
  */
@@ -1068,8 +1069,8 @@ class ProposeTakesPhase extends BaseCyclePhase {
         });
       } catch (err) {
         // GBRA-130: a run-scoped error (abort, lost connection, failed
-        // transaction) stops the phase and records nothing.
-        await failures.fail(engine, sourceId, page.slug, ch, err);
+        // transaction) stops the phase and records nothing. The spending hook's stop records nothing either.
+        if (!isSpendHookStop(err)) await failures.fail(engine, sourceId, page.slug, ch, err);
         result.llm_calls_failed += 1;
         const msg = err instanceof Error ? err.message : String(err);
         const detail = `extractor failed on ${page.slug}: ${msg}`;

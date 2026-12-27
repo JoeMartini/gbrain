@@ -2475,6 +2475,7 @@
         "upsertWriteGateReceipt",
         "vacuumPurgedTables",
         "vectorIterativeScanSupported",
+        "vectorSearchEstimates",
         "withReservedConnection",
         "withScopedReadTransaction",
         "wordLexemes",
@@ -2626,7 +2627,8 @@
         "withAIAttribution",
         "withAIInvocationGuard",
         "withAIInvocationMeter",
-        "withAIInvocationPreflight"
+        "withAIInvocationPreflight",
+        "withSpendHook"
       ],
       "./backoff": [
         "_resetForTest",

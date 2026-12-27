@@ -484,7 +484,7 @@ const recall: Operation = {
       const { resolveEntityForCaller } = await import('../entities/resolve.ts');
       const resolvedLists = await Promise.all(factSources.map(async (src) => {
         const entitySlug = entityParam ? ((await resolveEntityForCaller(ctx.engine, src, entityParam, { excludePrivate }))?.slug ?? entityParam) : undefined;
-        const rows = await readEntityFacts(ctx, src, entitySlug, MAX_SEARCH_LIMIT,
+        const rows = await readEntityFacts(ctx, src, entitySlug, entityParam, MAX_SEARCH_LIMIT,
           s => ctx.engine.listFactsSince(src, since, { ...listOpts, eventTime: true, includeUndated: p.include_undated === true, entitySlug: s, sessionId: sessionParam ?? undefined }));
         return { slug: entitySlug, rows };
       }));
@@ -494,7 +494,7 @@ const recall: Operation = {
       const { resolveEntityForCaller } = await import('../entities/resolve.ts');
       const resolvedLists = await Promise.all(factSources.map(async (src) => {
         const slug = (await resolveEntityForCaller(ctx.engine, src, entityParam, { excludePrivate }))?.slug ?? entityParam;
-        return { slug, rows: await readEntityFacts(ctx, src, slug, MAX_SEARCH_LIMIT, s => ctx.engine.listFactsByEntity(src, s!, { ...listOpts, sessionId: sessionParam ?? undefined })) };
+        return { slug, rows: await readEntityFacts(ctx, src, slug, entityParam, MAX_SEARCH_LIMIT, s => ctx.engine.listFactsByEntity(src, s!, { ...listOpts, sessionId: sessionParam ?? undefined })) };
       }));
       ({ ambiguousEntity, mergedSources } = await namesakesOrMerge(ctx, await unlinkedNamesakes(ctx.engine, resolvedLists.map(l => l.rows.map(r => ({ ...r, entity_slug: l.slug }))))));
       rows = ambiguousEntity ? [] : mergeNewest(resolvedLists.map(l => l.rows), (rec) => rec.valid_from ?? rec.created_at);
@@ -698,13 +698,13 @@ const recall: Operation = {
 
 /**
  * One source's facts about an entity, read under every slug they may be saved
- * under (the page, its identity siblings and its bare subject slug,
+ * under (the page, its identity siblings, its bare subject slug and the key of `named`, the name asked for,
  * mentions/siblings.ts), newest event first, cut at `limit`.
  */
 async function readEntityFacts<R extends { valid_from?: Date | string | null; created_at?: Date | string | null }>(ctx: OperationContext, src: string,
-  slug: string | undefined, limit: number, read: (slug: string | undefined) => Promise<R[]>): Promise<R[]> {
+  slug: string | undefined, named: string | null | undefined, limit: number, read: (slug: string | undefined) => Promise<R[]>): Promise<R[]> {
   const { factEntitySlugs } = await import('../mentions/siblings.ts');
-  const slugs = slug ? await factEntitySlugs(ctx.engine, src, slug, { excludePrivate: appliesRemoteReadPolicy(ctx.remote) }).catch(() => [slug]) : [undefined];
+  const slugs = slug ? await factEntitySlugs(ctx.engine, src, slug, { named, excludePrivate: appliesRemoteReadPolicy(ctx.remote) }).catch(() => [slug]) : [undefined];
   const time = (r: R) => { const v = r.valid_from ?? r.created_at; return (v instanceof Date ? v.getTime() : v ? Date.parse(String(v)) : 0) || 0; };
   return (await Promise.all(slugs.map(read))).flat().sort((a, b) => time(b) - time(a)).slice(0, limit);
 }
@@ -787,13 +787,15 @@ const context_pack: Operation = {
     // Echo the CAPPED list (pre-landing review): the assembler bundles at most
     // PACK_DEFAULT_MAX_ENTITIES, so echoing more would claim entities were
     // bundled that produced no cards.
-    const names = parseEntityList(p.entities).slice(0, PACK_DEFAULT_MAX_ENTITIES);
+    const allNames = parseEntityList(p.entities);
+    const names = allNames.slice(0, PACK_DEFAULT_MAX_ENTITIES);
     // #6723: names resolve across the readable sources (home first) unless source_id pins one; entity_refs name their source.
     const { ambientMissNotice, entityRefs, entitySources } = await import('../verbs/entity-source.ts');
     const walk = await entitySources(ctx, p, 'context_pack');
     const named = (await import('../access/scope-read.ts')).currentReadMode() !== undefined;
     const sourceId = named ? walk.home : ctx.sourceId ?? 'default';
-    const refs = (await entityRefs(ctx, p.entity_refs, PACK_DEFAULT_MAX_ENTITIES)).slice(0, PACK_DEFAULT_MAX_ENTITIES - names.length);
+    const allRefs = await entityRefs(ctx, p.entity_refs, PACK_DEFAULT_MAX_ENTITIES);
+    const refs = allRefs.slice(0, PACK_DEFAULT_MAX_ENTITIES - names.length);
     const entities = [...names, ...refs.map((r) => r.name)];
     // Fail-closed: private only when EXPLICITLY requested AND the caller is
     // trusted-local without a remote read policy preview.
@@ -818,9 +820,10 @@ const context_pack: Operation = {
       : await assembleContextPack(ctx.engine, {
         sourceId,
         since,
-        entities: names,
+        // Past the cap too: the assembler reads the first ones and its text names the rest.
+        entities: allNames,
         sources: walk.sources,
-        entityRefs: refs,
+        entityRefs: allRefs,
         sessionId: typeof p.session_id === 'string' ? p.session_id : ctx.sessionId,
         includePrivate,
         maxEntities: PACK_DEFAULT_MAX_ENTITIES,
@@ -879,10 +882,15 @@ const context_pack: Operation = {
       (c.open_threads ?? []).filter((t) => !since || (t.date !== null && isAfter(t.date, since)));
     let droppedCount: number | undefined;
     const profilePack = p.profile === true ? await (await import('../profile/read.ts')).contextPackProfile(ctx, walk.sources, budgetTokens === null ? null : budgetTokens - packHeaderCost() - coreTokens - (pullBrief?.text ? estimateTokens(pullBrief.text) : 0), eligibility) : null;
+    let gapLine = res.gapLine;
     if (budgetTokens !== null) {
       // #4761: reserve the envelope + headers, then price each card as its
       // rendered line plus its rendered (since-filtered) thread lines.
-      const itemBudget = budgetTokens - packHeaderCost() - coreTokens - (pullBrief?.text ? estimateTokens(pullBrief.text) : 0) - (profilePack?.used ?? 0);
+      const room = budgetTokens - packHeaderCost() - coreTokens - (pullBrief?.text ? estimateTokens(pullBrief.text) : 0) - (profilePack?.used ?? 0);
+      // #13257: what was not read is said inside the budget too. What only did not fit is counted in dropped_count.
+      const gapCost = gapLine ? lineCost('') + lineCost(gapLine) : 0;
+      if (gapCost > room) gapLine = undefined;
+      const itemBudget = gapLine ? room - gapCost : room;
       const cardCost = (c: (typeof cards)[number]) =>
         lineCost(renderCardLine(c, walk.home, appliesRemoteReadPolicy(ctx.remote))) + threadsOf(c).reduce((n, t) => n + lineCost(renderThreadLine(t)), 0);
       const cardPack = itemBudget > 0 ? packToBudget(cards, cardCost, itemBudget) : dropAll(cards);
@@ -921,7 +929,7 @@ const context_pack: Operation = {
     // structured arrays report — the assembler's pre-budget rendering would
     // overrun the declared budget_tokens. budget_used reports that text.
     const recordLines = cards.flatMap(renderRecordLines);
-    const basePack = entities.length === 0 ? '' : budgetTokens !== null ? renderPack(cards, open_threads, facts, undefined, walk.home, entityFacts, appliesRemoteReadPolicy(ctx.remote)) : res.text;
+    const basePack = entities.length === 0 ? '' : budgetTokens !== null ? renderPack(cards, open_threads, facts, undefined, walk.home, entityFacts, appliesRemoteReadPolicy(ctx.remote), gapLine) : res.text;
     const packText = recordLines.length ? [basePack, ['', RECORDS_HEADER, ...recordLines].join('\n')].filter(Boolean).join('\n') : basePack;
     const text = [coreText, pullBrief?.text ?? '', profilePack?.text ?? '', packText].filter(Boolean).join('\n\n');
     const budgetUsed = budgetTokens !== null ? estimateTokens(text) : undefined;

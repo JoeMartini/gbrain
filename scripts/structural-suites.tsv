@@ -62,9 +62,8 @@ test/brain-score-breakdown.test.ts	linkable scope — archive pages do not drag 
 test/brainstorm-timeout.test.ts	orchestrator entry-point wrap (CV11 single-point classification)	2	bun-file
 test/budget/no-pricing-registration.test.ts	explicit cap + unpriced model: refused with lookup-and-register guidance	3	readFileSync
 test/budget/no-pricing-registration.test.ts	trust boundary: a remote caller cannot register a price	3	readFileSync
-test/build-llms.test.ts	CLAUDE.md restructure content contracts	10	readFileSync
 test/build-llms.test.ts	INSTALL_FOR_AGENTS.md install-canary markers	2	readFileSync
-test/build-llms.test.ts	build-llms generator	7	readFileSync
+test/build-llms.test.ts	bundle contents and root doc contracts	7	readFileSync
 test/bun-start-flags.test.ts	a compiled gbrain	1	readFileSync
 test/canonical-writer-inventory.test.ts	(file-level)	4	readFileSync
 test/chat-key-plane.test.ts	#3944 both planner surfaces share the helper (source guard)	2	readFileSync,source-surface-helper
@@ -129,7 +128,6 @@ test/cycle-patterns.test.ts	patterns private-queue keepalive wiring	1	readFileSy
 test/cycle-phase-deadline-drift.test.ts	propose_takes deadline < job timeout (#4168)	4	readFileSync
 test/cycle/nightly-probe-routes.test.ts	resolveNightlyProbeModelRoutes	6	source-surface-helper
 test/cycle/nightly-probe-routes.test.ts	resolveNightlyProbeModelRoutesForDaemon (autopilot step dep)	3	source-surface-helper
-test/deletion-inventory.test.ts	deletion inventory	3	readFileSync
 test/derived-state-maintainers-7637.test.ts	owner behaviour is unchanged	6	readFileSync
 test/destructive-guard.test.ts	FK-RESTRICT lifecycle (clientsReferencingSource + purge skip)	9	readFileSync
 test/destructive-guard.test.ts	assessDestructiveImpact	5	readFileSync
@@ -371,7 +369,7 @@ test/scripts/check-core-world-reads.test.ts	check-core-world-reads.ts: the ratch
 test/scripts/check-dynamic-ci.test.ts	check-dynamic-ci.ts	4	exec-scan,readFileSync
 test/scripts/check-function-size.test.ts	check-function-size.ts rules	11	readFileSync
 test/scripts/check-item-allowlist-catches.test.ts	CLI	2	readFileSync
-test/scripts/check-master-preserved.test.ts	(file-level)	86	readFileSync
+test/scripts/check-master-preserved.test.ts	(file-level)	82	readFileSync
 test/scripts/check-public-surface.test.ts	dropped manifest entries	7	bun-file
 test/scripts/check-public-surface.test.ts	the base it compares with	10	bun-file
 test/scripts/check-public-surface.test.ts	the committed manifest	3	bun-file
@@ -396,7 +394,7 @@ test/scripts/ci-local-rendering.test.ts	ci-local command rendering	1	readFileSyn
 test/scripts/ci-local-rendering.test.ts	ci-local execution coverage	7	readFileSync
 test/scripts/ci-local-rendering.test.ts	local test configuration through run-e2e	2	readFileSync
 test/scripts/ci-local-rendering.test.ts	required PgBouncer execution through run-e2e	1	readFileSync
-test/scripts/ci-manifest-diff.test.ts	test.yml dependency-audit scope	2	readFileSync
+test/scripts/ci-manifest-diff.test.ts	test.yml dependency-audit scope	4	readFileSync
 test/scripts/ci-pr-scope.test.ts	pull-request CI scope	15	readFileSync
 test/scripts/ci-readme-quickstart.test.ts	.github/workflows/readme-quickstart.yml contract	1	readFileSync
 test/scripts/ci-readme-quickstart.test.ts	extractReadmeQuickstart	5	readFileSync
@@ -576,7 +574,8 @@ test/sources-webhook.test.ts	Webhook sync job extraction contract	1	source-surfa
 test/spec-drain-lease-constants.test.ts	the TLA+ workflow runs when anything a mutant names changes	1	readFileSync
 test/spec-refresh-barrier.test.ts	spec/tla/README.md documents the refresh-barrier mutants	1	readFileSync
 test/spec-refresh-barrier.test.ts	the TLA+ workflow runs when anything a refresh-barrier mutant names changes	1	readFileSync
-test/spend-off-switch.test.ts	reindex / onboard off-switch dispatch (regression guards)	3	bun-file
+test/spend-limits-end.test.ts	(file-level)	3	readFileSync
+test/spend-off-switch.test.ts	reindex / onboard off-switch dispatch (regression guards)	2	bun-file
 test/spring-skill-index.test.ts	spring-loaded skill index	10	readFileSync
 test/st-write-move-parity.test.ts	moved writes before and after (${kind})	10	readFileSync
 test/st-write-move-parity.test.ts	the Postgres write members send master\'s statement text (no database)	3	readFileSync

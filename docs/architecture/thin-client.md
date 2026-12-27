@@ -1,6 +1,6 @@
 # Thin-client routing (remote MCP)
 
-On-demand reference (see CLAUDE.md Reference map). Current behavior + invariants
+On-demand reference. Current behavior + invariants
 only; release history lives in `CHANGELOG.md` + git.
 
 `gbrain init --mcp-only` sets up a thin-client install: no local brain content,
@@ -81,7 +81,7 @@ carries the routing-seam picture):
   without its own route fails with its hint, never "No database URL". localOnly ops on
   thin-client refuse via `refuseThinClient` (with pinpoint hint table
   `THIN_CLIENT_REFUSE_HINTS`, which covers the full DB-bound command surface —
-  sync, embed, extract, migrate, enrich, dream, jobs, sources, pages, files,
+  sync, embed, extract, migrate, dream, jobs, sources, pages, files,
   eval, code-*, and more). Banner via `printIdentityBannerBestEffort`
   before each routed call (suppressed by `--quiet`, `GBRAIN_NO_BANNER=1`,
   non-TTY default). Exhaustive TS `never` switch on `RemoteMcpError.reason`

@@ -340,7 +340,9 @@ near-duplicates may insert; dedup and supersession ride embedding similarity).
   implementation-defined; the reference rule: same entity + same kind +
   similarity above the dedup threshold + different text = the new fact
   supersedes the old ("X at acme-example" → "X left acme-example"), unless
-  the new one [may not end it](#what-may-end-a-fact-additive).
+  the new one [may not end it](#what-may-end-a-fact-additive). When gbrain
+  had only extracted the same fact from a page, the response is `superseded` too:
+  the caller's fact replaces that one, so a change of the page can't remove it.
 - Omitted optional inputs echo as `null`, never absent.
 
 A claim that was forgotten is refused with `invalid_params` and the message
@@ -410,6 +412,9 @@ text equal to the target is `status: duplicate` and changes nothing. On success
 `replaced_by_caller` is `true`; the replaced fact is expired with
 `superseded_by` and its `## Facts` row is struck with `superseded by #N` in
 the same publication. Every `superseded` response carries `superseded_fact_id`.
+Other active copies with exactly the target's words, about the same entity in the
+same source, end with it, except copies more trusted than the writer. A remote
+caller ends only copies it can read, and no response mentions the others.
 `replaces` is left out of the starter surface's schema, but a starter client
 that passes it (per call or per `items[]` entry) is honored under the same
 target checks, so the `remember {fact, replaces}` call that `correct`'s
@@ -1092,6 +1097,13 @@ remote caller never widens (fail-closed).
 Response: `{ protocol_version, entities, cards[], open_threads[], facts[], entity_facts[], text,
 degraded_reason?, budget_tokens?, budget_used?, dropped_count?, core?, pinned_questions?, withheld?, brief? }`. `text` is the
 envelope-wrapped injectable block, rendered from the packed sets within `budget_tokens`.
+
+When a read failed or ran out of time, or a name is past the limit of 8, one line right
+after the envelope says what is missing from `text` and which call gets it, for example
+`## Not loaded: saved facts (call \`recall\`); cards for 2 of 5 names (call \`entity\` with a name). GBrain may still hold them.`
+Names are counted, never given. A name that was looked up and has no page isn't counted,
+and neither is one whose page the caller may not see: the two always read the same. What was read but did not fit `budget_tokens` is counted in `dropped_count`. A
+budget too small for the line itself gets none.
 
 `entities` scopes cards, threads and `entity_facts`, not the hot facts (the session's recent
 memory), so other facts can appear; `recall` with `entity` reads one entity

@@ -6,6 +6,8 @@
  * the step would otherwise stay off with its switch on. Both say what they did.
  */
 import type { BrainEngine } from '../../core/engine.ts';
+import { syncMovedCap } from '../../core/spend-hook/move-caps.ts';
+import { settingEndsLine } from '../../core/spend-hook/removal.ts';
 import { DECIDE_SLOTS } from '../../core/ai/decide/types.ts';
 import { CALIBRATION_PROFILE_SWITCH, DREAM_TRIAGE_SWITCH, EXTRACT_ATOMS_SWITCH, GRADE_TAKES_SWITCH, MAINTENANCE_EMBED_SWITCH, STANDING_QUESTIONS_REFRESH_SWITCH, paidStepOff } from '../../core/paid-step-switch.ts';
 
@@ -31,7 +33,6 @@ const OTHER_ZEROS: Readonly<Record<string, readonly string[]>> = {
   'dream.edge_contradictions.mode': ['dream.edge_contradictions.max_usd'],
   'dream.drift.enabled': ['dream.drift.budget'],
   'autopilot.auto_drain.enabled': ['autopilot.auto_drain.max_usd_per_day'],
-  'cycle.enrich_thin.enabled': ['cycle.enrich_thin.max_cost_usd', 'cycle.enrich_thin.max_total_cost_usd', 'cycle.enrich_thin.max_daily_cost_usd'],
   'cycle.conversation_facts_backfill.enabled': ['cycle.conversation_facts_backfill.max_cost_usd', 'cycle.conversation_facts_backfill.max_total_cost_usd'],
   'cycle.synthesize_people.enabled': ['cycle.synthesize_people.max_daily_cost_usd'],
   'decide.provider': ['decide.budget.daily_usd'],
@@ -40,7 +41,7 @@ const OTHER_ZEROS: Readonly<Record<string, readonly string[]>> = {
   'dedupe.exa': ['dedupe.exa_total_cap_usd'],
 };
 
-type ConfigStore = Pick<BrainEngine, 'getConfig' | 'setConfig' | 'unsetConfig'>;
+type ConfigStore = Pick<BrainEngine, 'getConfig' | 'setConfig' | 'unsetConfig' | 'kind'>;
 
 /** Whether a stored amount spends nothing: 0, a negative number, or text the budget parsers can't read. */
 export function readsAsZero(raw: string | null | undefined): boolean {
@@ -109,18 +110,36 @@ function zeroHint(key: string, value: string): string[] {
 
 const print = (lines: readonly string[]) => { for (const line of lines) console.log(line); };
 
+/** The user's own copy of a limit he changed himself (spend-limits.json); a switch that sets or clears its old 0 leaves it alone. A mounted brain's limits aren't in there. */
+async function alignOwnLimits(engine: ConfigStore, keys: readonly string[], hostBrain: boolean): Promise<string[]> {
+  const lines: string[] = [];
+  for (const key of hostBrain ? keys : []) {
+    const line = await syncMovedCap(engine, key);
+    if (line) lines.push(line);
+  }
+  return lines;
+}
+
 /** Refuses (exit 1) a `config set` (`value`) or `unset` (null) the step's switch rules out; the returned call finishes the change and says so. */
-export async function beforePaidSwitchChange(engine: ConfigStore, key: string, value: string | null): Promise<() => Promise<void>> {
+export async function beforePaidSwitchChange(engine: ConfigStore, key: string, value: string | null, hostBrain: boolean): Promise<() => Promise<void>> {
   const refusal = await paidSwitchRefusal(engine, key, value);
   if (refusal) { console.error(`[config] ${refusal}`); process.exit(1); }
   const wasOff = value === null && key in OLD_ZERO && await paidStepOff(engine, key);
-  return async () => print([...await alignOldZero(engine, key, { set: value, wasOff }), ...(value === null ? [] : zeroHint(key, value))]);
+  return async () => {
+    print([...await alignOldZero(engine, key, { set: value, wasOff }), ...(value === null ? [] : zeroHint(key, value))]);
+    const ends = value === null ? null : settingEndsLine(key, value);
+    if (ends) console.error(ends);
+    print(await alignOwnLimits(engine, [key], hostBrain));
+  };
 }
 
 /** Around a bulk unset (`--pattern`): a step whose switch is still off gets its 0 back; one whose switch went loses it. */
-export async function beforeBulkUnset(engine: ConfigStore, keys: readonly string[]): Promise<() => Promise<void>> {
+export async function beforeBulkUnset(engine: ConfigStore, keys: readonly string[], hostBrain: boolean): Promise<() => Promise<void>> {
   const names = [...new Set(keys.map(switchOf).filter((n): n is string => n !== undefined))];
   const off = new Set<string>();
   for (const name of names) if (await paidStepOff(engine, name)) off.add(name);
-  return async () => { for (const name of names) print(await alignOldZero(engine, name, { set: null, wasOff: off.has(name) })); };
+  return async () => {
+    for (const name of names) print(await alignOldZero(engine, name, { set: null, wasOff: off.has(name) }));
+    print(await alignOwnLimits(engine, keys, hostBrain));
+  };
 }

@@ -844,6 +844,7 @@ export interface ReconcileFactsResult {
 
 const TERMINAL_MANAGED_AUTHORITY_CODES = new Set([
   'permission_denied',
+  'access_member_disabled',
   'source_changed',
   'page_not_found',
   'actor_unlinked',
@@ -954,6 +955,7 @@ export async function reconcileDueFactsPages(
 
   let due: DueDerivedPageRow[];
   try {
+    if (!opts.dryRun) await (await import('./limit-stopped.ts')).releaseFewLimitStoppedFactsPages(engine);
     due = await discoverDueDerivedPagesSql(engine, {
       pipeline: 'facts_backstop',
       limit: opts.limit ?? 50,

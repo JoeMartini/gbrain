@@ -83,6 +83,7 @@ src/core/apple/contacts-write-client.ts	fs_import	1	W7: filesystem boundary move
 src/core/apple/direct-fetch.ts	spawn_import	1	W7: process-wide effects move to src/cli (GST-7218: asks lsof which program listens at the helper's address)
 src/core/archive-crawler-config.ts	fs_import	1	W7: filesystem boundary moves to the local app
 src/core/atomic-write.ts	fs_import	1	W7: filesystem boundary moves to the local app
+src/core/attendance-lookup.ts	module_collection	1	W6: per-engine state, or mark as a constant table (#12202: which open brains have the person keys index)
 src/core/attendance-repair.ts	process_env	1	W6: settings plane out of the core
 src/core/audit-quality-probe.ts	fs_import	1	W7: filesystem boundary moves to the local app
 src/core/audit-skill-brain-first.ts	fs_import	1	W7: filesystem boundary moves to the local app
@@ -521,6 +522,7 @@ src/core/git/commit-ledger.ts	spawn_import	1	W7: process-wide effects move to sr
 src/core/git/commit-push.ts	fs_import	1	W7: filesystem boundary moves to the local app
 src/core/git/commit-push.ts	module_collection	1	W6: per-engine state, or mark as a constant table
 src/core/git/commit-push.ts	process_env	6	W6: settings plane out of the core
+src/core/git/fast-forward.ts	fs_import	1	W7: filesystem boundary moves to the local app; looks for this machine's own files before git moves the checkout
 src/core/git/push-credential.ts	fs_import	1	W7: filesystem boundary moves to the local app; GST-2961 reads and writes the 0600 push-refusal record under the checkout git dir, like commit-push.ts conflict state
 src/core/git/push-credential.ts	process_env	2	W6: settings plane out of the core; GST-2961 reads GIT_ASKPASS only to say an askpass program may have answered, shown by its shape-checked program name, never its value
 src/core/git/push-credential.ts	spawn_import	1	W7: process-wide effects move to src/cli; GST-2961 runs git credential fill under GIT_TRACE once after a refused push to name the helper that answered (stdout password dropped in place)
@@ -722,6 +724,13 @@ src/core/skills/candidates.ts	fs_import	1	W7: filesystem boundary moves to the l
 src/core/skills/save-hooks.ts	fs_import	1	W7: filesystem boundary moves to the local app (the skill-saved hook folder and its outcomes are files under GBRAIN_HOME)
 src/core/skills/save-hooks.ts	spawn_import	1	W7: process boundary moves to the local app (running the owner's skill-saved hooks is a local CLI action; no MCP or operation path reaches it)
 src/core/skills/tree-fingerprint.ts	fs_import	1	W7: filesystem boundary moves to the local app (a skill folder's content identity reads the folder)
+src/core/spend-hook/hook.ts	fs_import	1	W7: filesystem boundary moves to the local app (what the hook stopped, one small local file per feature)
+src/core/spend-hook/hook.ts	module_collection	1	W6: per-engine state, or mark as a constant table (each reason is said once per process)
+src/core/spend-hook/hook.ts	process_env	2	W6: settings plane out of the core (the short list of variables the user's program inherits)
+src/core/spend-hook/hook.ts	spawn_import	1	W7: process-wide effects move to src/cli (the user's own program)
+src/core/spend-hook/move-caps.ts	fs_import	1	W7: filesystem boundary moves to the local app (the user's own program and its limits file)
+src/core/spend-hook/setting.ts	als_store	1	W2: engine scope (decision E) replaces ad hoc async context (the command, job or call the hook sees as one run)
+src/core/spend-hook/setting.ts	fs_import	1	W6: settings plane out of the core (spend.hook is read from this machine's config.json only)
 src/core/utils.ts	als_store	1	the one stored spelling a write on an existing page may keep (withStoredSlug): a scope per call, not a global; goes when persistence requests carry the key explicitly
 src/core/output/post-write.ts	fs_import	1	W7: filesystem boundary moves to the local app
 src/core/oversized-backfill.ts	load_config	2	W6: settings plane out of the core
@@ -834,6 +843,7 @@ src/core/persistence/origin-guard.ts	fs_import	1	W5: repo-less persistence for h
 src/core/persistence/origin-twins.ts	fs_import	1	W5: repo-less persistence for hosts
 src/core/persistence/ownership.ts	fs_import	1	W5: repo-less persistence for hosts
 src/core/persistence/ownership.ts	process_env	2	W6: settings plane out of the core
+src/core/persistence/page-move.ts	fs_import	1	W7: filesystem boundary moves to the local app; #295631 reads the moving page's file, whose bytes go to the other checkout unchanged
 src/core/persistence/page-mutations.ts	fs_import	1	W5: repo-less persistence for hosts
 src/core/persistence/page-prepare.ts	fs_import	1	W5: repo-less persistence for hosts
 src/core/persistence/page-purge.ts	module_collection	3	W6: per-engine state, or mark as a constant table
