@@ -36,6 +36,9 @@ import { join } from 'node:path';
 import { redactKeptClaims } from './kept-claims.ts';
 import { blobsNoCopyNeeds, closeKeptDerived, dropKeptPages, keepPages } from './kept-pages.ts';
 import { noteErased } from './kept-orders.ts';
+import { purgedItemMarks, readAllAgain } from '../connectors/purged-item.ts';
+import { isConnectorSourceKind } from './connector-kinds.ts';
+import { readManagedMode } from './managed-mode.ts';
 import type { BrainEngine } from '../engine.ts';
 import type { OperationContext } from '../ops/contract.ts';
 import { opError, type OperationError } from '../ops/contract.ts';
@@ -365,6 +368,8 @@ async function tombstonePage(tx: BrainEngine, sourceId: string, slug: string, pa
     const hash = await rewrittenContentHash(tx, pageId, sourceId, body.generation, overlaid, body.meta);
     if (hash) hashes.add(hash);
   }
+  // The item a connector made the page for: its next text has another hash.
+  for (const mark of await purgedItemMarks(tx, sourceId, pageId, requestId)) hashes.add(mark);
   await tx.executeRaw(`INSERT INTO page_purges(source_id,content_hash,slug,request_id) SELECT $1,h,$3,$4::uuid FROM unnest($2::text[]) AS h
     ON CONFLICT (source_id,content_hash) DO UPDATE SET slug=EXCLUDED.slug,request_id=EXCLUDED.request_id,purged_at=now()`, [sourceId, [...hashes], slug, requestId]);
 }
@@ -863,7 +868,7 @@ export async function unpurgePage(ctx: OperationContext, p: Record<string, unkno
   const hashes = scope?.contentHashes?.length ? [...scope.contentHashes] : null;
   let takenBack: string[] | null = [];
   const result = await ctx.engine.transaction(async tx => {
-    const [source] = await tx.executeRaw<{ incarnation: string }>('SELECT incarnation::text AS incarnation FROM sources WHERE id=$1 FOR UPDATE', [sourceId]);
+    const [source] = await tx.executeRaw<{ incarnation: string; kind: string | null }>("SELECT incarnation::text AS incarnation, config->>'kind' AS kind FROM sources WHERE id=$1 FOR UPDATE", [sourceId]);
     const cleared = await tx.executeRaw<{ request_id: string | null; by_request: boolean }>(
       `DELETE FROM page_purges WHERE source_id=$1 AND slug=$2
         AND (NOT $3::boolean
@@ -879,7 +884,7 @@ export async function unpurgePage(ctx: OperationContext, p: Record<string, unkno
     const takes = requests.length ? (await tx.executeRaw('DELETE FROM take_purges WHERE source_id=$1 AND request_id=ANY($2::uuid[]) RETURNING 1', [sourceId, requests])).length : 0;
     const rederive = requests.length ? (await tx.executeRaw("DELETE FROM needs_rederive WHERE source_id=$1 AND derived_table='facts' AND request_id=ANY($2::uuid[]) RETURNING 1", [sourceId, requests])).length : 0;
     return { slug, source_id: sourceId, cleared: cleared.length, fact_tombstones_cleared: facts, take_tombstones_cleared: takes, rederive_marks_cleared: rederive,
-      next: cleared.length ? `The next import of ${slug} with its old content is accepted (gbrain sync --source ${sourceId} --no-pull). Nothing was restored.` : `No purge tombstone is recorded for ${slug} in source ${sourceId}.` };
+      next: cleared.length ? `The next import of ${slug} with its old content is accepted (${source && isConnectorSourceKind(source.kind) ? readAllAgain(sourceId, source.kind, await readManagedMode(tx)) : `gbrain sync --source ${sourceId} --no-pull`}). Nothing was restored.` : `No purge tombstone is recorded for ${slug} in source ${sourceId}.` };
   });
   const noted = takenBack as string[] | null;
   if (noted === null ? result.cleared : noted.filter(request => !appendPurgeTakenBack(request)).length) {

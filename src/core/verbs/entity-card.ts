@@ -7,17 +7,12 @@
  * depth-1 indexed reads. Deliberately NOT the recursive-CTE traversal
  * (traversePaths) — the card is a latency contract, not a graph walk.
  *
- * Resolution precedence (frozen): alias > exact slug > exact title >
- * slug-suffix. Exact-title collisions prefer entity-shaped pages over
- * transcript/note containers; otherwise ties break on GREATEST(updated_at,
- * last_retrieved_at) — "last_touched" is the card's OUTPUT name, not a
- * column. Multi-hit → best match wins, runners-up land in `suggestions`.
- * Miss → `found: false` + keyword near-misses with create_safety hints. A
- * missing name never throws; a pre-page_aliases brain still resolves via arm 2
- * (same posture as the shipped reflex). A lookup read that FAILS is never read
- * as a miss: it reports `entity_lookup_failed` (a DegradedStageEntry, the
- * shape search uses) beside whatever the remaining arms found, and the Rust
- * engine's typed capability refusal passes through untouched.
+ * Resolution precedence (frozen): alias > exact slug > exact title > slug-suffix. Exact-title
+ * collisions prefer entity-shaped pages over transcript/note containers; otherwise ties break on
+ * GREATEST(updated_at, last_retrieved_at) — "last_touched" is the card's OUTPUT name, not a
+ * column. Multi-hit → best match wins, runners-up land in `suggestions`. Miss → `found: false` +
+ * keyword near-misses with create_safety hints. A missing name never throws; a pre-page_aliases
+ * brain still resolves via arm 2 (same posture as the shipped reflex).
  *
  * Privacy: `summary` runs through safeSynopsis (the get_page fence boundary);
  * facts respect visibility for remote callers (world-only).
@@ -51,6 +46,8 @@ import { readRowReferences, referencesUnavailableNotice, type RecordGroupView, t
 import type { Notice } from '../agent-output.ts';
 import { readCardIdentity, type CardIdentity } from './entity-card-identity.ts';
 import { factEntitySlugs } from '../mentions/siblings.ts';
+import { lacksRawSql } from '../engine-capabilities.ts';
+import { factVisibilityCandidateSql } from '../access/member-facts.ts';
 import { applySlotEnds } from '../search/slot-ends.ts';
 import { boundedBodyPrefixSql, overlaidBoundedRows } from '../page-window/bounded-lead.ts';
 import { isEngineCapabilityRefusal, rethrowCapabilityRefusal } from '../engine-capability-refusal.ts';
@@ -663,6 +660,13 @@ async function assembleCard(
   };
   // Facts saved about this entity may sit under a sibling page or the bare subject slug (siblings.ts).
   const factSlugs = await factEntitySlugs(engine, sourceId, pageSlug, { excludePrivate }).catch(orElse([pageSlug]));
+  // Of those, the ones that hold a fact this reader could be shown; listFactsByEntity then applies the whole read rule.
+  const heldSlugs = lacksRawSql(engine) ? factSlugs : await engine
+    .executeRaw<{ entity_slug: string }>(
+      `SELECT DISTINCT entity_slug FROM facts WHERE source_id = $1 AND entity_slug = ANY($2::text[]) AND expired_at IS NULL${worldOnly ? ` AND ${factVisibilityCandidateSql('facts', ['world'])}` : ''}`,
+      [sourceId, factSlugs])
+    .then(rs => factSlugs.filter(slug => rs.some(r => r.entity_slug === slug)))
+    .catch(orElse(factSlugs));
   const inboundPrivacy = (strictWorldOnly
     ? ` AND ${remoteReadFloorSql('f')} AND ${privateLinkOriginFilterFragment('l')}`
     : excludePrivate
@@ -718,7 +722,7 @@ async function assembleCard(
       .then(rs => Number(rs[0]?.n ?? 0))
       .catch(orElse(0)),
     engine.getTimeline(pageSlug, { limit: 5, sourceId, excludePrivate, eligibility }).catch(orElse([])),
-    Promise.all(factSlugs.map(slug => engine.listFactsByEntity(sourceId, slug, {
+    Promise.all(heldSlugs.map(slug => engine.listFactsByEntity(sourceId, slug, {
       activeOnly: true,
       limit: FACT_FETCH_CAP,
       ...(visibility ? { visibility } : {}),
@@ -746,7 +750,7 @@ async function assembleCard(
           WHERE source_id = $1 AND entity_slug = ANY($2::text[])
             AND expired_at IS NULL${worldOnly ? ` AND visibility = 'world'` : ''}${excludePrivate ? ` AND ${privateFactFilterForReader('facts')}` : ''}
             AND ${projectionEligibleSql('facts', 'facts', eligibility)}`,
-        [sourceId, factSlugs], excludePrivate ? { jitOff: true } : undefined, // #14549: compiling the read policy took 5 s, running it 0.2 s
+        [sourceId, heldSlugs], excludePrivate ? { jitOff: true } : undefined, // #14549: compiling the read policy took 5 s, running it 0.2 s
       )
       .then(rs => Number(rs[0]?.n ?? 0))
       .catch(orElse(null)),

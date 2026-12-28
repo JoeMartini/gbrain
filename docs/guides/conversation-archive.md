@@ -364,6 +364,22 @@ Three OpenClaw limits to know:
   so the earlier messages stay. When neither holds a message the day page already has, the
   [rule below](#when-a-tool-shortens-its-chat-file) applies.
 
+## When you delete a day
+
+Delete the page of a day and the archive does not save that day of that chat again: not when the chat goes on that day,
+not on a backfill, and not after the deleted page is purged. Of a long day split into parts, deleting one part is enough.
+The chat file on your computer stays, and so do the chat's other days. `run` reports the day as `deleted`, `status` lists
+it, and the day index leaves it out.
+
+- `gbrain restore <slug> --source-id <archive source> --force` brings the page back while it can be restored, and the day goes on growing.
+  The next upkeep also adds what was said that day while the page was gone, if the chat file still exists.
+- `gbrain transcripts archive allow <slug>` lets the archive save the day again from the chat file, at the next upkeep or backfill.
+- A page removed with `--purge` needs `gbrain pages unpurge <slug> --source <archive source>` instead. The next upkeep saves the day again.
+- An earlier version could save a purged day again. That page stays as it is until you decide, since somebody may have
+  written on it: `run`, `gbrain doctor` and `status` say it is still there, and `status` prints how to remove it for good.
+  `gbrain pages unpurge` keeps it and lets the archive write the whole day again, what you purged included.
+- In a source kept in a Git checkout, a file you removed counts as deleted once that source has synced.
+
 ## When a tool shortens its chat file
 
 A saved turn stays on its page when the chat file no longer holds it. Tools shorten their own chat files. Grok replaces the

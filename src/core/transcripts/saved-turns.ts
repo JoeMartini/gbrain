@@ -19,11 +19,11 @@ import type { BrainEngine } from '../engine.ts';
 import { LIBRARY_REPLY_WITHHELD, withheldText } from '../libraries/session-mark.ts';
 import { archiveMessageId, namedLines } from './archive-message-id.ts';
 import { neutralizeOutsideText } from '../outside-content.ts';
-import { loadPatterns } from '../skillpack/harvest-lint.ts';
 import { IMPERATIVE_RES, OVERLAP_MESSAGES, scanOnlyTurns, setScanOnlyTurns, speakerLabel, type RedactedSession } from './render.ts';
 import { namedByContext, stripped } from './known-secrets.ts';
-import { pageTurns, readOwnText, readSavedParts, withoutAddedText, type SavedPart, type SavedTurn } from './saved-page.ts';
-import { fileHasTimes, filteredMessages, type ParsedSession, type TranscriptMessage } from './types.ts';
+import { maskedBefore, pageTurns, readOwnText, readSavedParts, shownBefore, USER_MARK, withoutAddedText, type SavedPart, type SavedTurn } from './saved-page.ts';
+import { isRelayedMessageText } from './claude-code-jsonl.ts';
+import { OTHER_AGENT_SPEAKER, fileHasTimes, filteredMessages, type ParsedSession, type TranscriptMessage } from './types.ts';
 
 /** What a reply said that is left out because it followed library text. */
 export const leftOutWords = (m: TranscriptMessage): readonly string[] => (m.text === LIBRARY_REPLY_WITHHELD ? withheldText(m) : []);
@@ -518,28 +518,6 @@ function startOf(text: string, chars: number): string {
   return text.slice(0, end);
 }
 
-/** Earlier versions of the import also masked these two, meant for published skills: an agent's name, email addresses. */
-const FORMERLY_MASKED = loadPatterns().slice(0, 2).map(pattern => pattern.regex);
-const USER_MARK = '<REDACTED:user-pattern>';
-
-/** A text in pieces: what was masked then has `was`. */
-function maskedBefore(text: string): Array<{ text: string; was?: string }> {
-  let pieces: Array<{ text: string; was?: string }> = [{ text }];
-  for (const pattern of FORMERLY_MASKED) {
-    pieces = pieces.flatMap(piece => {
-      if (piece.was) return [piece];
-      const out: typeof pieces = [];
-      let at = 0;
-      for (const hit of piece.text.matchAll(pattern)) {
-        out.push({ text: piece.text.slice(at, hit.index) }, { text: hit[0], was: USER_MARK });
-        at = hit.index + hit[0].length;
-      }
-      return [...out, { text: piece.text.slice(at) }];
-    });
-  }
-  return pieces;
-}
-
 /**
  * The saved turns with the names and addresses an earlier version masked, taken from the file's own message. Only a turn
  * that is that message as it was masked then: a mark of the user's own pattern, or one the file no longer explains, stays.
@@ -547,11 +525,10 @@ function maskedBefore(text: string): Array<{ text: string; was?: string }> {
 function unmaskFormer(saved: readonly SavedTurn[], messages: readonly TranscriptMessage[], times: readonly string[], dated: boolean): SavedTurn[] {
   const out = [...saved];
   if (!saved.some(turn => turn.text.includes(USER_MARK) || turn.label.includes(USER_MARK))) return out;
-  const shown = (pieces: ReturnType<typeof maskedBefore>) => pieces.map(piece => piece.was ?? piece.text).join('');
   const file = messages.map((m, i) => {
     const pieces = maskedBefore(pageText(m.text));
     const label = speakerLabel(m);
-    return { label, was: shown(maskedBefore(label)), minute: minuteOf(times[i]!), pieces, key: stripped(shown(pieces)), taken: false };
+    return { label, was: shownBefore(label), minute: minuteOf(times[i]!), pieces, key: stripped(shownBefore(pageText(m.text))), taken: false };
   });
   const cut = (pieces: ReturnType<typeof maskedBefore>, from: number, to: number) => {
     let [text, at] = ['', 0];
@@ -630,6 +607,12 @@ export interface KeptSession {
   removed: number;
 }
 
+/** A page saved before #12768 shows a teammate's message under `User`: such a turn goes by the label it has now, unless the user typed the same words. */
+function relabelRelayed(saved: readonly SavedTurn[], now: readonly TranscriptMessage[]): SavedTurn[] {
+  const typed = new Set(now.filter(m => m.role === 'user' && !m.fromAgent).map(m => stripped(pageText(m.text))));
+  return saved.map(turn => (turn.label === 'User' && isRelayedMessageText(turn.text) && !typed.has(stripped(turn.text)) ? { ...turn, label: OTHER_AGENT_SPEAKER } : turn));
+}
+
 /** Whether the page already has these messages, word for word. */
 export const sameWords = (saved: SavedTurns, messages: readonly TranscriptMessage[]) =>
   saved.turns.map(turn => stripped(turn.text)).join('') === messages.map(m => stripped(m.text)).join('')
@@ -666,7 +649,7 @@ export function keepSavedTurns(saved: SavedTurns, session: ParsedSession, redact
   const times = timesOf(mine);
   const hidden = (only ?? session.messages.map((_, i) => i)).map(i => leftOutWords(session.messages[i]!));
   const said = (messages: readonly TranscriptMessage[]) => messages.flatMap((m, i) => (hidden[i]?.length ? hidden[i].map(text => ({ ...m, text })) : [m]));
-  const turns = joinContinued(unmaskFormer(saved.turns, mine, times, dated), said(mine));
+  const turns = joinContinued(unmaskFormer(relabelRelayed(saved.turns, [...mine, ...session.messages]), mine, times, dated), said(mine));
   const onPage = known && (only ?? session.messages.map((_, i) => i)).map(i => known(session.messages[i]!));
   const unexplained = unexplainedTurns(turns, explains);
   const safe = keepMarks(turns, mine, times, dated, unexplained, onPage);
@@ -675,10 +658,10 @@ export function keepSavedTurns(saved: SavedTurns, session: ParsedSession, redact
   // One redaction over the saved turns, what was taken back and the file: a secret any of them names is removed from all.
   const roles = new Map<string, TranscriptMessage['role']>();
   for (const m of session.messages) { const label = speakerLabel(m); roles.set(label, roles.get(label) === 'assistant' ? 'assistant' : m.role); }
-  const roleOf = (label: string) => roles.get(label) ?? (label === 'User' ? 'user' : 'assistant');
+  const roleOf = (label: string) => roles.get(label) ?? (label === 'User' || label === OTHER_AGENT_SPEAKER ? 'user' : 'assistant');
   // A turn without a speaker's name shows its role, which no redaction rule applies to.
   const named = new Set(session.messages.map(m => m.speaker));
-  const speakerOf = (label: string) => (!named.has(label) && label === (roleOf(label) === 'user' ? 'User' : 'Assistant') ? {} : { speaker: label });
+  const speakerOf = (label: string) => (!named.has(label) && label === (roleOf(label) === 'user' ? 'User' : 'Assistant') ? {} : { speaker: label, ...(label === OTHER_AGENT_SPEAKER ? { fromAgent: true as const } : {}) });
   const stop: TranscriptMessage = { role: 'assistant', timestamp: '', text: '' };
   const removed = filteredMessages(session);
   const lead: TranscriptMessage[] = [

@@ -577,11 +577,9 @@ var init_env_trust = __esm(() => {
     "GBRAIN_STOP_PUSH",
     "GBRAIN_AGENT_INSTRUCTIONS",
     "GBRAIN_SKIP_STARTUP_HOOKS",
-    "GBRAIN_SHADOW_CHILD",
     "GBRAIN_NO_AUTOPILOT_INSTALL",
     "GBRAIN_NO_REEMBED",
     "GBRAIN_SECRETS_ON_PUSH",
-    "GBRAIN_SHADOW_CAPTURE",
     "GBRAIN_PGLITE_WAL_REPAIR",
     "GBRAIN_JOB_ISOLATION",
     "GBRAIN_BACKUP_CHECK",
@@ -704,6 +702,10 @@ var init_gbrain_env_file = __esm(() => {
 import { realpathSync, existsSync as existsSync2, lstatSync, readlinkSync } from "fs";
 import { realpath as realpathAsync } from "fs/promises";
 import { resolve as resolvePath, relative, isAbsolute, dirname, basename, join as join3, sep, posix } from "path";
+function resolvedPrefixContained(resolvedChild, resolvedParent, sepChar) {
+  const parentWithSep = resolvedParent.endsWith(sepChar) ? resolvedParent : resolvedParent + sepChar;
+  return resolvedChild === resolvedParent || resolvedChild.startsWith(parentWithSep);
+}
 function isTrustedDotfile(stats) {
   if (typeof process.getuid !== "function")
     return true;
@@ -7222,7 +7224,7 @@ function loadConfig() {
   loadGbrainEnvFile(getConfigDir);
   const parsed = readConfigFileStrict(getConfigPath);
   const fileConfig = parsed ? migrateLegacyEmbeddingConfig(parsed) : null;
-  const dbUrl = isRustNext(fileConfig) ? undefined : effectiveEnvDatabaseUrl();
+  const dbUrl = isRustNext(fileConfig) || fileConfig?.engine === "rust" ? undefined : effectiveEnvDatabaseUrl();
   if (!fileConfig && !dbUrl)
     return null;
   if (!dbUrl && fileConfig && Object.keys(fileConfig).every((k) => k === "skills" || k === "secrets"))
@@ -9772,25 +9774,15 @@ var init_engine_capabilities = __esm(() => {
   RAW_SQL_ONLY = Object.freeze(["raw_sql"]);
 });
 
-// src/core/rust-engine/errors.ts
-var NAMED_REFUSAL;
-var init_errors2 = __esm(() => {
+// src/core/engine-capability-errors.ts
+var init_engine_capability_errors = __esm(() => {
   init_contract();
-  NAMED_REFUSAL = Symbol("gbrain.namedRefusal");
-});
-
-// src/core/sql-engine-kind.ts
-function isSqlEngineKind(kind) {
-  return kind === "pglite" || kind === "postgres";
-}
-var init_sql_engine_kind = __esm(() => {
-  init_errors2();
 });
 
 // src/core/legacy-part5-surface.ts
 var init_legacy_part5_surface = __esm(() => {
   init_engine_capabilities();
-  init_sql_engine_kind();
+  init_engine_capability_errors();
 });
 
 // src/core/link-ranking-policy.ts
@@ -16147,7 +16139,7 @@ function validLocalIpcDataDir(cfg) {
 function resolveSocketPathForConfig(cfg, kind = "resolve", sourceId) {
   if (!cfg)
     return null;
-  if (cfg.engine === "pglite" || cfg.engine === "rust") {
+  if (cfg.engine === "pglite") {
     const dir = validLocalIpcDataDir(cfg);
     return dir && kind !== "read" ? localIpcSocketPath(join11(dir, `.gbrain-${kind}.sock`)) : null;
   }
@@ -17735,7 +17727,7 @@ __export(exports_source_resolver, {
   sourceGuardBlocksWrite: () => sourceGuardBlocksWrite
 });
 import { existsSync as existsSync12, readFileSync as readFileSync11, lstatSync as lstatSync4 } from "fs";
-import { join as join13, dirname as dirname7, isAbsolute as isAbsolute8, resolve as resolve6 } from "path";
+import { join as join13, dirname as dirname7, isAbsolute as isAbsolute8, resolve as resolve6, sep as sep6 } from "path";
 function ambientSourceEnv(opts) {
   return Object.hasOwn(opts, "env") ? opts.env : process.env.GBRAIN_SOURCE;
 }
@@ -17778,7 +17770,7 @@ async function resolveRegisteredPathMatch(registered, cwd) {
       if (registered[i].archived === true !== archivedTier)
         continue;
       const p = resolvedPaths[i];
-      if (cwdResolved === p || cwdResolved.startsWith(p + "/")) {
+      if (resolvedPrefixContained(cwdResolved, p, sep6)) {
         if (!best || p.length > best.pathLen) {
           best = { id: registered[i].id, path: p, pathLen: p.length };
         }
@@ -18069,13 +18061,13 @@ async function resolveSourceForRepoPath(engine, dir) {
     return { source_id: dotfile, tier: "dotfile", detail: `.gbrain-source under ${dir}` };
   }
   const registered = await listRegisteredLocalPathSources(engine);
-  const dirResolved = realpathOrResolve(dir);
+  const dirResolved = await realpathOrResolveAsync(dir);
   let best = null;
   for (const r of registered) {
     if (!isAbsolute8(r.local_path))
       continue;
-    const p = realpathOrResolve(r.local_path);
-    if (dirResolved === p || dirResolved.startsWith(p + "/")) {
+    const p = await realpathOrResolveAsync(r.local_path);
+    if (resolvedPrefixContained(dirResolved, p, sep6)) {
       if (!best || p.length > best.pathLen) {
         best = { id: r.id, path: p, pathLen: p.length };
       }
@@ -18635,7 +18627,7 @@ function notSupported(x) {
   return error;
 }
 var PostgresError, Errors;
-var init_errors3 = __esm(() => {
+var init_errors2 = __esm(() => {
   PostgresError = class PostgresError extends Error {
     constructor(x) {
       super(x.message);
@@ -18812,7 +18804,7 @@ var types2, Identifier, Parameter, Builder, defaultHandlers, builders, serialize
 }, toKebab = (x) => x.replace(/_/g, "-"), fromCamel = (x) => x.replace(/([A-Z])/g, "_$1").toLowerCase(), fromPascal = (x) => (x.slice(0, 1) + x.slice(1).replace(/([A-Z])/g, "_$1")).toLowerCase(), fromKebab = (x) => x.replace(/-/g, "_"), camel, pascal, kebab;
 var init_types5 = __esm(() => {
   init_query();
-  init_errors3();
+  init_errors2();
   types2 = {
     string: {
       to: 25,
@@ -20227,7 +20219,7 @@ function timer(fn, seconds) {
 var connection_default, uid2 = 1, Sync, Flush, SSLRequest, ExecuteUnnamed, DescribeUnnamed, Unbuildable, noop = () => {}, retryRoutines, planGeneration = 0, errorFields, budgetSyntax;
 var init_connection = __esm(() => {
   init_types5();
-  init_errors3();
+  init_errors2();
   init_result();
   init_queue();
   init_query();
@@ -21322,7 +21314,7 @@ var init_src = __esm(() => {
   init_connection();
   init_query();
   init_queue();
-  init_errors3();
+  init_errors2();
   init_large();
   Object.assign(Postgres, {
     PostgresError,
@@ -21719,6 +21711,14 @@ var init_export_reads = __esm(() => {
   init_utils();
   init_sql();
   init_fragment();
+});
+
+// src/core/sql-engine-kind.ts
+function isSqlEngineKind(kind) {
+  return kind === "pglite" || kind === "postgres";
+}
+var init_sql_engine_kind = __esm(() => {
+  init_engine_capability_errors();
 });
 
 // src/core/page-body/limits.ts
@@ -25519,6 +25519,7 @@ var init_write_promise_ops = __esm(() => {
     "memory_conversation_mode",
     "set_memory_writeback",
     "accept_wakeshift_terms",
+    "request_purchase",
     "request_tools",
     "cancel_write_request",
     "extraction_review",
