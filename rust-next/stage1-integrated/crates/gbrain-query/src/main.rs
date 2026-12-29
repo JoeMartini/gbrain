@@ -16,7 +16,7 @@ use gbrain_save::commands::Key;
 use gbrain_sources::Place;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{File, Permissions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -34,6 +34,10 @@ gbrain-engine status <dir>       what is indexed, and how each source is doing w
 gbrain-engine waiting <dir>       how many pages and vectors are saved, indexed and still waiting
 gbrain-engine finish <dir>       returns once all of them are indexed, and fails with their names if any can't be
 gbrain-engine stop <dir>       returns once it has stopped
+gbrain-engine copy <dir>       makes a brain from the lines on its input, or goes on with one that was begun
+gbrain-engine compare <dir>       says in what the brain differs from the lines on its input
+gbrain-engine backup <dir> --to <file>       all that the repositories don't have, also while the brain is served
+gbrain-engine restore <dir> --from <file> --columns <json> --sources <file>       makes the brain again from a backup and the repositories
 gbrain-engine version";
 const LINE_MOST: u64 = 64 << 20;
 const SOCKET: &str = "engine.sock";
@@ -114,6 +118,9 @@ enum Request {
         most: usize,
         #[serde(default)]
         skip: HashSet<Which>,
+    },
+    Backup {
+        to: PathBuf,
     },
     /// How many there are.
     Left {
@@ -204,6 +211,27 @@ fn run(args: &[String]) -> Result<()> {
                 e => e,
             })?;
         }
+        (Some("backup"), Some(dir)) => {
+            let to = std::path::absolute(need("--to")?)?;
+            println!("{}", with(Path::new(dir), |ask| ask(&json!({ "op": "backup", "to": to })))?);
+        }
+        (Some("restore"), Some(dir)) => {
+            let (columns, places) = (serde_json::from_str(need("--columns")?)?, serde_json::from_slice::<Vec<Place>>(&std::fs::read(need("--sources")?)?)?);
+            let brain = Brain::restored(Path::new(dir), &columns, &places, Path::new(need("--from")?))?;
+            brain.flush()?;
+            // Private pages and saves of such a source are here, and the rest of it isn't.
+            let elsewhere: Vec<_> = brain.records.engine().store.newest().access.sources.iter().map(|s| s.id.clone()).filter(|id| places.iter().all(|p| p.source != *id)).collect();
+            let missing = brain.columns().keys().map(|c| Ok((c.clone(), brain.left(c)?))).collect::<Result<BTreeMap<_, _>>>()?;
+            let mut said = json!({ "restored": dir, "sources_without_a_repository": elsewhere, "embeddings_missing": missing, "status": brain.status()? });
+            if let Some(most) = missing.values().max_by_key(|l| l.passages).filter(|l| l.passages > 0) {
+                said["notice"] = format!(
+                    "Passages without an embedding: {}, about {} tokens. They are found only by their words until they have one. `gbrain embed --dry-run` says what making them costs, and `gbrain embed` makes them. \
+                     If you have the folder `search` of the old brain, you needn't pay: remove {}, make it again with only `search` in it, and restore once more.",
+                    most.passages, most.bytes.div_ceil(4), dir
+                ).into();
+            }
+            println!("{said}");
+        }
         (Some("stop"), Some(dir)) => {
             let stopped = if let Ok(running) = UnixStream::connect(Path::new(dir).join(SOCKET)) {
                 send(&running, &json!({ "op": "stop" }))?;
@@ -228,6 +256,20 @@ fn run(args: &[String]) -> Result<()> {
                 Ok(done)
             })?;
             println!("{done}");
+        }
+        (Some("copy"), Some(dir)) => {
+            gbrain_query::copy::copy(
+                Path::new(dir),
+                std::io::stdin().lock(),
+                &mut std::io::stdout().lock(),
+            )?;
+        }
+        (Some("compare"), Some(dir)) => {
+            gbrain_query::copy::compare(
+                Path::new(dir),
+                std::io::stdin().lock(),
+                &mut std::io::stdout().lock(),
+            )?;
         }
         (Some(op @ ("waiting" | "finish" | "status")), Some(dir)) => {
             println!("{}", with(Path::new(dir), |ask| ask(&json!({ "op": op })))?);
@@ -578,6 +620,20 @@ fn act<'a>(brain: &'a Brain, dir: &Path, request: Request, turn: &mut Option<Tur
             Some(passages) => json!({ "passages": passages }),
             None => json!({ "busy": true }),
         },
+        Request::Backup { to } => {
+            brain.back_up(&to)?;
+            let mut said = json!({ "backed_up": to, "bytes": std::fs::metadata(&to)?.len() });
+            let most = brain.embeddings();
+            if most > 0 {
+                said["embeddings_not_in_it"] = most.into();
+                said["notice"] = format!(
+                    "The {most} embeddings aren't in this file. After a restore they have to be made again, which costs time, and money with a paid model. \
+                     To keep them, copy the folder {} too, while the engine is stopped (`gbrain-engine stop {}`).",
+                    dir.join("search").display(), dir.display()
+                ).into();
+            }
+            said
+        }
         Request::Left { column } => json!({ "left": brain.left(&column)? }),
         Request::Embedded { column, made } => json!({ "taken": brain.embedded(&column, &made)? }),
         Request::Finish => json!({ "finished": brain.finish()? }),

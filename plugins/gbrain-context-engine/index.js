@@ -6091,432 +6091,10 @@ var init_closed_lineage = __esm(() => {
   };
 });
 
-// src/core/derived-state-maintainers.ts
-function requireMaintainerPoliciesSql(table, commands, pad = "  ", hint) {
-  return [
-    `IF pg_catalog.row_security_active('${table}') THEN`,
-    `  IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY[${commands.map((c) => `'${POLICY_COMMAND[c]}'`).join(",")}]) AS needed(cmd) WHERE NOT EXISTS (`,
-    `      SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = '${table}'::regclass::oid AND p.polpermissive AND p.polcmd::text IN ('*', needed.cmd)`,
-    `        AND EXISTS (SELECT 1 FROM pg_catalog.unnest(p.polroles) AS r(id) WHERE CASE WHEN r.id = 0::oid THEN true ELSE pg_catalog.pg_has_role(r.id, 'USAGE') END))) THEN`,
-    `    RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='writer_coordinator_required: writer state is unreadable to this database role',`,
-    `      TABLE=TG_TABLE_NAME, SCHEMA=TG_TABLE_SCHEMA, CONSTRAINT='managed_writer_guard:unreadable_state',`,
-    `      DETAIL=pg_catalog.jsonb_build_object('op',TG_OP,'relationship','unreadable_state','state','${table}')::text${hint ? `,
-${pad}      HINT='${hint}'` : ""};`,
-    "  END IF;",
-    "END IF;"
-  ].join(`
-${pad}`);
-}
-function requireLedgerPoliciesSql(table, commands, pad = "  ") {
-  return requireMaintainerPoliciesSql(table, commands, pad, `Give this database role a policy on ${table} allowing ${commands.join(" and ")}` + " on the rows of the sources it writes (docs/ENGINES.md#purge-and-withdrawal-guards), or connect as the table owner.");
-}
-var POLICY_COMMAND, PAGE_RETRIEVALS_FORGET_FUNCTION_SQL, CLEAR_ATOM_PAGE_STATE_FUNCTION_SQL;
-var init_derived_state_maintainers = __esm(() => {
-  POLICY_COMMAND = { SELECT: "r", INSERT: "a", UPDATE: "w", DELETE: "d" };
-  PAGE_RETRIEVALS_FORGET_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_forget_page_retrievals() RETURNS trigger
-  LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM gbrain_deleted_pages) THEN
-    ${requireMaintainerPoliciesSql("page_retrievals", ["SELECT", "DELETE"], "    ")}
-    DELETE FROM page_retrievals r USING gbrain_deleted_pages d WHERE r.page_id = d.id;
-  END IF;
-  RETURN NULL;
-END $$;`;
-  CLEAR_ATOM_PAGE_STATE_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_clear_atom_page_state() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
-BEGIN
-  IF NEW.deleted_at IS DISTINCT FROM OLD.deleted_at OR NEW.source_id IS DISTINCT FROM OLD.source_id THEN
-    ${requireMaintainerPoliciesSql("extract_atoms_page_state", ["SELECT", "DELETE"], "    ")}
-    DELETE FROM extract_atoms_page_state WHERE page_id=OLD.id;
-  END IF;
-  RETURN NEW;
-END $fn$`;
-});
-
-// src/core/facts/withdrawal-schema.ts
-function normalizeLoweredClaim(claim) {
-  let out = "";
-  for (const char of claim)
-    out += FINGERPRINT_PUNCTUATION.includes(char) ? " " : char;
-  return out.replace(/ +/g, " ").replace(/\.(?=[. ]|$)/g, " ").replace(/ +/g, " ").replace(/^ | $/g, "");
-}
-function unbackedEntitySql(r, source = `${r}.source_id`) {
-  return `COALESCE(strpos(${r}.entity_slug, '/') = 0 AND NOT EXISTS (SELECT 1 FROM pages unbacked_page
-    WHERE unbacked_page.source_id = ${source} AND unbacked_page.slug = ${r}.entity_slug AND unbacked_page.deleted_at IS NULL), false)`;
-}
-function ownedMemorySubjectSql(subject) {
-  return `(starts_with(${subject}, 'memory/members/') OR ${subject} = 'memory/scope')`;
-}
-function ownedMemoryPageRowSql(r) {
-  return `(starts_with(COALESCE(${r}.source_markdown_slug, ''), 'memory/members/') OR COALESCE(${r}.source_markdown_slug, '') = 'memory/scope')`;
-}
-function withdrawalReachedRowSql(w, f, unbacked = unbackedEntitySql(f)) {
-  return `(${w}.subject = '*' OR ${w}.subject = COALESCE(${f}.entity_slug, '*') OR (${unbacked} AND NOT ${ownedMemorySubjectSql(`${w}.subject`)}) OR (${ownedMemoryPageRowSql(f)} AND ${w}.subject = ${f}.source_markdown_slug))`;
-}
-function withdrawalCoversRowSql(w, f, unbacked = unbackedEntitySql(f)) {
-  return `(CASE WHEN starts_with(COALESCE(${f}.source_markdown_slug, ''), 'memory/members/') THEN ${w}.subject = ${f}.source_markdown_slug
-    ELSE ${withdrawalReachedRowSql(w, f, unbacked)} END)`;
-}
-function withdrawalCoversRowSplitSql(w, f) {
-  const keyedArms = withdrawalCoversRowSql(w, f, "false");
-  return {
-    keyed: `(${w}.subject = ANY(ARRAY['*', COALESCE(${f}.entity_slug, '*'), ${f}.source_markdown_slug]) AND ${keyedArms})`,
-    rowUnbacked: `(NOT starts_with(COALESCE(${f}.source_markdown_slug, ''), 'memory/members/') AND ${unbackedEntitySql(f)})`,
-    subjectReachesUnbacked: `(NOT ${ownedMemorySubjectSql(`${w}.subject`)} AND NOT ${keyedArms})`
-  };
-}
-var FINGERPRINT_PUNCTUATION = "!\"$%&'()*,-/:;<=>?@[\\]^_`{|}~‘’‚“”„«»‹›–—―…·•¡¿", NORMALIZE_CLAIM_SQL, FACT_FINGERPRINT_FUNCTION_STATEMENTS, FACT_WITHDRAWAL_PRESERVE_FUNCTION_SQL, FACT_WITHDRAWAL_SCHEMA_STATEMENTS, claimChunkKeySql = (text) => `(CASE WHEN strpos(${text},'|')>0 AND ${text} ~ '\\|[^\\n]*\\|' THEN '' ELSE ${claimKeySql(`left(pg_catalog.lower(${text}),150)`)} END COLLATE "C")`, claimKeySql = (norm) => `left(regexp_replace(${norm},'[^[:alnum:]]+|·','','g'),32)`, holdsFactsFenceSql = (page) => `(strpos(${page}compiled_truth,'gbrain:facts:')>0 OR strpos(${page}timeline,'gbrain:facts:')>0)`, WITHDRAWAL_DISCOVERY_INDEXES, FACT_WITHDRAWAL_SCHEMA_SQL, FACT_WITHDRAWAL_SUBJECT_SQL, FACT_WITHDRAWAL_NORMALIZED_SQL;
-var init_withdrawal_schema = __esm(() => {
-  init_derived_state_maintainers();
-  NORMALIZE_CLAIM_SQL = `pg_catalog.btrim(pg_catalog.regexp_replace(pg_catalog.regexp_replace(pg_catalog.regexp_replace(pg_catalog.translate(pg_catalog.lower(claim), '${FINGERPRINT_PUNCTUATION.replace(/'/g, "''")}', '${" ".repeat([...FINGERPRINT_PUNCTUATION].length)}'), '[[:space:]]+', ' ', 'g'), '\\.(?=[. ]|$)', ' ', 'g'), ' +', ' ', 'g'), ' ')`;
-  FACT_FINGERPRINT_FUNCTION_STATEMENTS = [
-    `CREATE OR REPLACE FUNCTION gbrain_fact_fingerprint_v1(claim TEXT) RETURNS TEXT
-    LANGUAGE SQL IMMUTABLE STRICT AS $fn$
-      SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.regexp_replace(pg_catalog.lower(pg_catalog.btrim(claim)), '[[:space:]]+', ' ', 'g'), 'UTF8')), 'hex')
-    $fn$`,
-    `CREATE OR REPLACE FUNCTION gbrain_fact_normalize(claim TEXT) RETURNS TEXT
-    LANGUAGE SQL IMMUTABLE STRICT AS $fn$ SELECT ${NORMALIZE_CLAIM_SQL} $fn$`,
-    `CREATE OR REPLACE FUNCTION gbrain_fact_fingerprint(claim TEXT) RETURNS TEXT
-    LANGUAGE SQL IMMUTABLE STRICT AS $fn$ SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(${NORMALIZE_CLAIM_SQL}, 'UTF8')), 'hex') $fn$`
-  ];
-  FACT_WITHDRAWAL_PRESERVE_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_preserve_fact_withdrawal() RETURNS trigger
-    LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
-    DECLARE withdrawn TIMESTAMPTZ;
-    BEGIN
-      IF NEW.expired_at IS NULL THEN
-        ${requireLedgerPoliciesSql("fact_withdrawals", ["SELECT"], "        ")}
-        -- Serializes insertion with source-locked withdrawal, including a
-        -- concurrent reimport. Ordinary row locks work on both engines.
-        PERFORM id FROM sources WHERE id = NEW.source_id FOR SHARE;
-        SELECT min(w.withdrawn_at) INTO withdrawn FROM fact_withdrawals w
-          WHERE w.source_id = NEW.source_id AND w.visibility = NEW.visibility AND ${withdrawalCoversRowSql("w", "NEW")}
-            AND w.fact_hash IN (gbrain_fact_fingerprint(NEW.fact), gbrain_fact_fingerprint_v1(NEW.fact));
-        IF withdrawn IS NOT NULL THEN
-          NEW.expired_at := withdrawn;
-          NEW.valid_until := LEAST(COALESCE(NEW.valid_until, withdrawn), withdrawn);
-        END IF;
-      END IF;
-      RETURN NEW;
-    END
-    $fn$`;
-  FACT_WITHDRAWAL_SCHEMA_STATEMENTS = [
-    `CREATE TABLE IF NOT EXISTS fact_withdrawals (
-    source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-    visibility TEXT NOT NULL CHECK (visibility IN ('private','world')),
-    subject TEXT NOT NULL DEFAULT '*',
-    fact_hash TEXT NOT NULL,
-    withdrawn_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (source_id, visibility, subject, fact_hash)
-  )`,
-    ...FACT_FINGERPRINT_FUNCTION_STATEMENTS,
-    FACT_WITHDRAWAL_PRESERVE_FUNCTION_SQL,
-    `DROP TRIGGER IF EXISTS facts_preserve_withdrawal ON facts`,
-    `CREATE TRIGGER facts_preserve_withdrawal BEFORE INSERT OR UPDATE OF fact, source_id, visibility, entity_slug, expired_at ON facts
-    FOR EACH ROW EXECUTE FUNCTION gbrain_preserve_fact_withdrawal()`
-  ];
-  WITHDRAWAL_DISCOVERY_INDEXES = [
-    { name: "idx_content_chunks_claim_key", table: "content_chunks", sql: `CREATE INDEX IF NOT EXISTS idx_content_chunks_claim_key ON content_chunks ((${claimChunkKeySql("chunk_text")}), id)` },
-    { name: "idx_pages_facts_fence", table: "pages", sql: `CREATE INDEX IF NOT EXISTS idx_pages_facts_fence ON pages (source_id, id) WHERE ${holdsFactsFenceSql("")}` }
-  ];
-  FACT_WITHDRAWAL_SCHEMA_SQL = FACT_WITHDRAWAL_SCHEMA_STATEMENTS.join(`;
-`) + `;
-`;
-  FACT_WITHDRAWAL_SUBJECT_SQL = `ALTER TABLE fact_withdrawals ADD COLUMN IF NOT EXISTS subject TEXT NOT NULL DEFAULT '*';
-ALTER TABLE fact_withdrawals DROP CONSTRAINT IF EXISTS fact_withdrawals_pkey;
-ALTER TABLE fact_withdrawals ADD CONSTRAINT fact_withdrawals_pkey PRIMARY KEY (source_id, visibility, subject, fact_hash);
-` + FACT_WITHDRAWAL_SCHEMA_SQL;
-  FACT_WITHDRAWAL_NORMALIZED_SQL = FACT_WITHDRAWAL_SCHEMA_SQL + `
-INSERT INTO fact_withdrawals(source_id, visibility, subject, fact_hash, withdrawn_at)
-  SELECT DISTINCT w.source_id, w.visibility, w.subject, gbrain_fact_fingerprint(f.fact), w.withdrawn_at
-  FROM fact_withdrawals w JOIN facts f ON f.source_id = w.source_id AND f.visibility = w.visibility
-    AND gbrain_fact_fingerprint_v1(f.fact) = w.fact_hash
-  ON CONFLICT DO NOTHING;
-DROP INDEX IF EXISTS idx_facts_withdrawal_fingerprint;
-CREATE INDEX idx_facts_withdrawal_fingerprint ON facts (source_id, visibility, gbrain_fact_fingerprint(fact));
-UPDATE facts f SET expired_at = w.withdrawn_at, valid_until = LEAST(COALESCE(f.valid_until, w.withdrawn_at), w.withdrawn_at)
-  FROM (SELECT source_id, visibility, subject, fact_hash, min(withdrawn_at) AS withdrawn_at FROM fact_withdrawals
-    GROUP BY source_id, visibility, subject, fact_hash) w
-  WHERE f.expired_at IS NULL AND f.source_id = w.source_id AND f.visibility = w.visibility
-    AND (w.subject = '*' OR w.subject = f.entity_slug) AND gbrain_fact_fingerprint(f.fact) = w.fact_hash;
-`;
-});
-
-// src/core/facts/purge-schema.ts
-var RLS = (table) => `DO $rls$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles r WHERE pg_has_role(current_user, r.oid, 'USAGE') AND (r.rolbypassrls OR r.rolsuper))
-    AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('${table}') AND NOT c.relrowsecurity) THEN
-    ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
-  END IF;
-END $rls$;`, MEMORY_PURGE_SCHEMA_SQL, rederiveRowIdSql = (alias) => `CASE WHEN ${alias}.derived_id ~ '^(0|[1-9][0-9]{0,17})$' OR (${alias}.derived_id ~ '^[1-9][0-9]{18}$' AND ${alias}.derived_id <= '9223372036854775807') THEN ${alias}.derived_id::bigint END`, FACT_PURGES_SUBJECT_INDEX, FACT_PURGES_ALL_SUBJECTS_INDEX, FACT_PURGE_LOOKUP_INDEX_SQL, REFUSE_PURGED_FACT_FUNCTION_SQL, REFUSE_PURGED_TAKE_FUNCTION_SQL, REFUSE_PURGED_PAGE_FUNCTION_SQL, MEMORY_PURGE_GUARD_SQL;
-var init_purge_schema = __esm(() => {
-  init_derived_state_maintainers();
-  init_withdrawal_schema();
-  MEMORY_PURGE_SCHEMA_SQL = `
-CREATE TABLE IF NOT EXISTS fact_purges (
-  source_id   TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-  visibility  TEXT NOT NULL CHECK (visibility IN ('private','world')),
-  subject     TEXT NOT NULL DEFAULT '*',
-  fact_hash   TEXT NOT NULL,
-  request_id  UUID,
-  actor       TEXT,
-  reason      TEXT,
-  purged_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (source_id, visibility, subject, fact_hash)
-);
-${RLS("fact_purges")}
-CREATE TABLE IF NOT EXISTS take_purges (
-  source_id   TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-  subject     TEXT NOT NULL DEFAULT '*',
-  claim_hash  TEXT NOT NULL,
-  request_id  UUID,
-  purged_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (source_id, subject, claim_hash)
-);
-${RLS("take_purges")}
-CREATE TABLE IF NOT EXISTS page_purges (
-  source_id    TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-  content_hash TEXT NOT NULL,
-  slug         TEXT NOT NULL,
-  request_id   UUID,
-  purged_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (source_id, content_hash)
-);
-${RLS("page_purges")}
-CREATE TABLE IF NOT EXISTS derivation_inputs (
-  derived_table TEXT NOT NULL,
-  derived_id    TEXT NOT NULL,
-  input_table   TEXT NOT NULL,
-  input_id      TEXT NOT NULL,
-  source_id     TEXT REFERENCES sources(id) ON DELETE CASCADE,
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (derived_table, derived_id, input_table, input_id)
-);
-CREATE INDEX IF NOT EXISTS idx_derivation_inputs_input ON derivation_inputs (input_table, input_id);
-${RLS("derivation_inputs")}
-CREATE TABLE IF NOT EXISTS needs_rederive (
-  derived_table TEXT NOT NULL,
-  derived_id    TEXT NOT NULL,
-  source_id     TEXT REFERENCES sources(id) ON DELETE CASCADE,
-  request_id    UUID,
-  reason        TEXT NOT NULL,
-  marked_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (derived_table, derived_id)
-);
-${RLS("needs_rederive")}
-`;
-  FACT_PURGES_SUBJECT_INDEX = {
-    name: "fact_purges_subject_idx",
-    table: "fact_purges",
-    sql: "CREATE INDEX IF NOT EXISTS fact_purges_subject_idx ON fact_purges (source_id, subject, fact_hash) INCLUDE (visibility, purged_at)"
-  };
-  FACT_PURGES_ALL_SUBJECTS_INDEX = {
-    name: "fact_purges_all_subjects_idx",
-    table: "fact_purges",
-    sql: "CREATE INDEX IF NOT EXISTS fact_purges_all_subjects_idx ON fact_purges (source_id, purged_at) WHERE subject = '*'"
-  };
-  FACT_PURGE_LOOKUP_INDEX_SQL = `
-${FACT_PURGES_SUBJECT_INDEX.sql};
-${FACT_PURGES_ALL_SUBJECTS_INDEX.sql};
-`;
-  REFUSE_PURGED_FACT_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_refuse_purged_fact() RETURNS trigger
-  LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
-  BEGIN
-    ${requireLedgerPoliciesSql("fact_purges", ["SELECT"], "    ")}
-    PERFORM id FROM sources WHERE id = NEW.source_id FOR SHARE;
-    IF EXISTS (SELECT 1 FROM fact_purges
-      WHERE source_id = NEW.source_id AND visibility = NEW.visibility
-        AND (subject = '*' OR subject = NEW.entity_slug OR ${unbackedEntitySql("NEW")})
-        AND fact_hash = gbrain_fact_fingerprint(NEW.fact)) THEN
-      RAISE EXCEPTION USING ERRCODE = 'P0001',
-        MESSAGE = 'purged_content: this claim was purged from this source and cannot be saved again',
-        DETAIL = json_build_object('table', 'facts', 'hash8', left(gbrain_fact_fingerprint(NEW.fact), 8))::text;
-    END IF;
-    RETURN NEW;
-  END
-  $fn$`;
-  REFUSE_PURGED_TAKE_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_refuse_purged_take() RETURNS trigger
-  LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
-  DECLARE src TEXT; subj TEXT;
-  BEGIN
-    ${requireLedgerPoliciesSql("pages", ["SELECT"], "    ")}
-    ${requireLedgerPoliciesSql("take_purges", ["SELECT"], "    ")}
-    SELECT p.source_id, p.slug INTO src, subj FROM pages p WHERE p.id = NEW.page_id;
-    IF src IS NOT NULL AND EXISTS (SELECT 1 FROM take_purges
-      WHERE source_id = src AND (subject = '*' OR subject = subj)
-        AND claim_hash = gbrain_fact_fingerprint(NEW.claim)) THEN
-      RAISE EXCEPTION USING ERRCODE = 'P0001',
-        MESSAGE = 'purged_content: this take claim was purged from this source and cannot be saved again',
-        DETAIL = json_build_object('table', 'takes', 'hash8', left(gbrain_fact_fingerprint(NEW.claim), 8))::text;
-    END IF;
-    RETURN NEW;
-  END
-  $fn$`;
-  REFUSE_PURGED_PAGE_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_refuse_purged_page() RETURNS trigger
-  LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
-  BEGIN
-    -- No column list on the trigger: a column-scoped trigger would pin pages.source_id and content_hash.
-    IF NEW.content_hash IS NOT NULL
-      AND (TG_OP = 'INSERT' OR NEW.content_hash IS DISTINCT FROM OLD.content_hash OR NEW.source_id IS DISTINCT FROM OLD.source_id) THEN
-      ${requireLedgerPoliciesSql("page_purges", ["SELECT"], "      ")}
-      IF EXISTS (SELECT 1 FROM page_purges WHERE source_id = NEW.source_id AND content_hash = NEW.content_hash) THEN
-        RAISE EXCEPTION USING ERRCODE = 'P0001',
-          MESSAGE = 'purged_content: this page content was purged from this source and cannot be saved again',
-          DETAIL = json_build_object('table', 'pages', 'hash8', left(NEW.content_hash, 8))::text;
-      END IF;
-    END IF;
-    RETURN NEW;
-  END
-  $fn$`;
-  MEMORY_PURGE_GUARD_SQL = `
-${REFUSE_PURGED_FACT_FUNCTION_SQL};
-DROP TRIGGER IF EXISTS facts_refuse_purged ON facts;
-CREATE TRIGGER facts_refuse_purged BEFORE INSERT OR UPDATE OF fact, source_id, visibility, entity_slug ON facts
-  FOR EACH ROW EXECUTE FUNCTION gbrain_refuse_purged_fact();
-${REFUSE_PURGED_TAKE_FUNCTION_SQL};
-DROP TRIGGER IF EXISTS takes_refuse_purged ON takes;
-CREATE TRIGGER takes_refuse_purged BEFORE INSERT OR UPDATE OF claim, page_id ON takes
-  FOR EACH ROW EXECUTE FUNCTION gbrain_refuse_purged_take();
-${REFUSE_PURGED_PAGE_FUNCTION_SQL};
-DROP TRIGGER IF EXISTS pages_refuse_purged ON pages;
-CREATE TRIGGER pages_refuse_purged BEFORE INSERT OR UPDATE ON pages
-  FOR EACH ROW EXECUTE FUNCTION gbrain_refuse_purged_page();
-`;
-});
-
-// src/core/source-config-sql.ts
-var SOURCE_CONFIG_OBJECT_SQL = `(
-  WITH RECURSIVE
-  root_layers(value, depth) AS (
-    SELECT COALESCE(config, '{}'::jsonb), 0
-    UNION ALL
-    SELECT gbrain_try_jsonb(value #>> '{}'), depth + 1
-      FROM root_layers
-     WHERE depth < 10
-       AND jsonb_typeof(value) = 'string'
-       AND gbrain_try_jsonb(value #>> '{}') IS NOT NULL
-  ),
-  root(value) AS (
-    SELECT value FROM root_layers ORDER BY depth DESC LIMIT 1
-  ),
-  fragment_seeds(ordinality, value) AS (
-    SELECT 0::bigint, value FROM root WHERE jsonb_typeof(value) = 'object'
-    UNION ALL
-    SELECT item.ordinality, item.value
-      FROM root,
-           LATERAL jsonb_array_elements(
-             CASE WHEN jsonb_typeof(root.value) = 'array' THEN root.value ELSE '[]'::jsonb END
-           ) WITH ORDINALITY AS item(value, ordinality)
-  ),
-  fragment_layers(ordinality, value, depth) AS (
-    SELECT ordinality, value, 0 FROM fragment_seeds
-    UNION ALL
-    SELECT ordinality, gbrain_try_jsonb(value #>> '{}'), depth + 1
-      FROM fragment_layers
-     WHERE depth < 10
-       AND jsonb_typeof(value) = 'string'
-       AND gbrain_try_jsonb(value #>> '{}') IS NOT NULL
-  ),
-  fragments AS (
-    SELECT DISTINCT ON (ordinality) ordinality, value
-      FROM fragment_layers
-     ORDER BY ordinality, depth DESC
-  )
-  SELECT COALESCE(
-    jsonb_object_agg(entry.key, entry.value ORDER BY fragments.ordinality),
-    '{}'::jsonb
-  )
-    FROM fragments
-    CROSS JOIN LATERAL jsonb_each(
-      CASE WHEN jsonb_typeof(fragments.value) = 'object'
-           THEN fragments.value
-           ELSE '{}'::jsonb
-      END
-    ) AS entry(key, value)
-)`, REPAIR_SOURCE_CONFIG_SQL;
-var init_source_config_sql = __esm(() => {
-  REPAIR_SOURCE_CONFIG_SQL = `UPDATE sources SET config = ${SOURCE_CONFIG_OBJECT_SQL} ` + `WHERE jsonb_typeof(config) <> 'object';`;
-});
-
-// src/core/engine-sql/executor.ts
-function throwIfAborted(opts) {
-  if (opts?.signal?.aborted)
-    throw new DOMException("aborted", "AbortError");
-}
-var JSONB_PARAM;
-var init_executor = __esm(() => {
-  JSONB_PARAM = Symbol("gbrain.engine-sql.jsonb");
-});
-// src/core/quarantine.ts
-function quarantineFilterFragment(pageAlias) {
-  return `NOT (COALESCE(${pageAlias}.frontmatter, '{}'::jsonb) ? '${QUARANTINE_KEY}')`;
-}
-var QUARANTINE_KEY = "quarantine", QUARANTINE_FILTER_FRAGMENT, CONTENT_FLAG_KEY = "content_flag";
-var init_quarantine = __esm(() => {
-  init_provenance_slug_sql();
-  QUARANTINE_FILTER_FRAGMENT = quarantineFilterFragment("p");
-});
-// src/core/engine-sql/sources.ts
-async function listActiveSourceConfigs(exec) {
-  return exec.executeRaw(`SELECT id, config, archived FROM sources WHERE archived = false ORDER BY id`);
-}
-async function readSourceRow(exec, sourceId) {
-  const [row] = await exec.executeRaw("SELECT id, local_path, config, archived FROM sources WHERE id=$1", [sourceId]);
-  return row ?? null;
-}
-async function getSource(exec, sourceId) {
-  const rows = await exec.executeRaw(`SELECT id, name, local_path, last_commit, last_sync_at, config, created_at,
-            contextual_retrieval_mode, trust_frontmatter_overrides
-     FROM sources WHERE id = $1`, [sourceId]);
-  return rows[0] ?? null;
-}
-async function listLocalPathSources(exec) {
-  return exec.executeRaw(`SELECT id, local_path, archived FROM sources WHERE local_path IS NOT NULL`);
-}
-async function listSourceRoutingRows(exec) {
-  return exec.executeRaw(`SELECT id, local_path, archived, config, EXISTS (SELECT 1 FROM pages WHERE source_id = 'default') AS default_has_pages FROM sources ORDER BY id`);
-}
-async function countDefaultSourceSplit(exec) {
-  const rows = await exec.executeRaw(`SELECT
-       COALESCE(SUM(CASE WHEN source_id = 'default' THEN 1 ELSE 0 END), 0) AS default_pages,
-       COALESCE(SUM(CASE WHEN source_id <> 'default' THEN 1 ELSE 0 END), 0) AS non_default_pages,
-       COUNT(DISTINCT source_id) FILTER (WHERE source_id <> 'default') AS non_default_sources
-     FROM pages
-     WHERE deleted_at IS NULL`);
-  const r = rows[0];
-  return {
-    defaultPages: Number(r?.default_pages) || 0,
-    nonDefaultPages: Number(r?.non_default_pages) || 0,
-    nonDefaultSources: Number(r?.non_default_sources) || 0
-  };
-}
-function advanceSyncCheckpointFragment(input) {
-  return sqlFragment`
-    UPDATE sources SET last_commit = ${input.commit}, last_sync_at = now(),
-      config = jsonb_set(${trustedSql(SOURCE_CONFIG_OBJECT_SQL)}, '{slug_root_mode}',
-        to_jsonb(CASE WHEN ${input.keepPinnedSlugMode}::boolean THEN COALESCE(config->>'slug_root_mode', ${input.slugMode}::text) ELSE ${input.slugMode}::text END)),
-      newest_content_at = (SELECT MAX(updated_at) FROM pages WHERE source_id = ${input.sourceId} AND deleted_at IS NULL)
-    WHERE id = ${input.sourceId} AND incarnation = ${input.incarnation}::uuid
-      AND (last_commit IS NOT DISTINCT FROM ${input.from}::text OR (${input.acceptAtCommit}::boolean AND last_commit = ${input.commit}))
-      AND (${input.keepPinnedSlugMode}::boolean OR config->>'slug_root_mode' IS NULL OR config->>'slug_root_mode' = ${input.slugMode})
-    RETURNING id`;
-}
-async function countSourcePages(exec, sourceId, opts) {
-  const sql = opts?.includeDeleted === true ? "SELECT COUNT(*)::int AS n FROM pages WHERE source_id = $1" : "SELECT COUNT(*)::int AS n FROM pages WHERE source_id = $1 AND deleted_at IS NULL";
-  const [row] = await exec.executeRaw(sql, [sourceId]);
-  return Number(row?.n ?? 0);
-}
-var PINNED_SLUG_MODE_SQL = "SELECT config->>'slug_root_mode' AS mode FROM sources WHERE id = $1 AND incarnation = $2::uuid", ADVANCE_SYNC_CHECKPOINT_SQL;
-var init_sources = __esm(() => {
-  init_purge_schema();
-  init_source_config_sql();
-  init_executor();
-  init_fragment();
-  init_fragment();
+// src/core/engine-sql/owner-only-sources.ts
+var init_owner_only_sources = __esm(() => {
   init_owner_only();
-  init_quarantine();
-  ADVANCE_SYNC_CHECKPOINT_SQL = [
-    renderFragment(advanceSyncCheckpointFragment({ sourceId: "", incarnation: "", commit: null, from: null, acceptAtCommit: false, slugMode: "", keepPinnedSlugMode: false })).text,
-    PINNED_SLUG_MODE_SQL
-  ];
+  init_fragment();
 });
 
 // src/core/access/owner-only.ts
@@ -6533,7 +6111,7 @@ function ownerOnlyForm(schemaVersion) {
 }
 function ownerOnlyRowSql(table, alias, form) {
   if (form === "closed")
-    return CLOSED_SQL;
+    return OWNER_ONLY_PRESENT_OR_HELD_SQL;
   const mode = form === "mode" ? `, (SELECT ${OWNER_ONLY_READ_MODE_FN}())` : "";
   return `((SELECT ${OWNER_ONLY_LINEAGE_FN}()) AND ${OWNER_ONLY_LINEAGE_FN}('${table}', ${alias}.id${mode}))`;
 }
@@ -6543,15 +6121,15 @@ function ownerOnlyPageSql(alias, form) {
 function ownerOnlyFactSql(alias, form) {
   return ownerOnlyRowSql("facts", alias, form);
 }
-var OWNER_ONLY_FLAG = "owner_only", OWNER_ONLY_KINDS, ANY_OWNER_ONLY_SQL, READ_SOURCE_OWNER_ONLY_SQL, OWNER_ONLY_LINEAGE_FN = "gbrain_owner_only_lineage", OWNER_ONLY_LINEAGE_PRESENT_SQL, OWNER_ONLY_LINEAGE_SINCE = 320, OWNER_ONLY_READ_MODE_FN = "gbrain_owner_only_read_mode", OWNER_ONLY_READ_MODE_SINCE = 328, OWNER_ONLY_HELD = "gbrain:owner_only_held (GST-3032): this brain has held owner-only data, so owner-only lineage stays guarded", CLOSED_SQL;
+var OWNER_ONLY_FLAG = "owner_only", OWNER_ONLY_KINDS, ANY_OWNER_ONLY_SQL, READ_SOURCE_OWNER_ONLY_SQL, OWNER_ONLY_LINEAGE_FN = "gbrain_owner_only_lineage", OWNER_ONLY_LINEAGE_PRESENT_SQL, OWNER_ONLY_LINEAGE_SINCE = 320, OWNER_ONLY_READ_MODE_FN = "gbrain_owner_only_read_mode", OWNER_ONLY_READ_MODE_SINCE = 328, OWNER_ONLY_HELD = "gbrain:owner_only_held (GST-3032): this brain has held owner-only data, so owner-only lineage stays guarded", OWNER_ONLY_PRESENT_OR_HELD_SQL;
 var init_owner_only = __esm(() => {
   init_migrate_pending();
-  init_sources();
+  init_owner_only_sources();
   OWNER_ONLY_KINDS = ["imessage"];
   ANY_OWNER_ONLY_SQL = `EXISTS (SELECT 1 FROM sources read_source WHERE read_source.id >= '' AND ${ownerOnlySourceRowSql("read_source")})`;
   READ_SOURCE_OWNER_ONLY_SQL = ownerOnlySourceRowSql("read_source");
   OWNER_ONLY_LINEAGE_PRESENT_SQL = `${OWNER_ONLY_LINEAGE_FN}()`;
-  CLOSED_SQL = `(${ANY_OWNER_ONLY_SQL} OR EXISTS (SELECT 1 FROM pg_catalog.pg_description held
+  OWNER_ONLY_PRESENT_OR_HELD_SQL = `(${ANY_OWNER_ONLY_SQL} OR EXISTS (SELECT 1 FROM pg_catalog.pg_description held
   WHERE held.objoid = pg_catalog.to_regclass('public.owner_only_marks') AND held.classoid = 'pg_catalog.pg_class'::pg_catalog.regclass
     AND held.objsubid = 0 AND held.description = '${OWNER_ONLY_HELD}'))`;
 });
@@ -7159,7 +6737,7 @@ __export(exports_config, {
   toEngineConfig: () => toEngineConfig
 });
 import { readFileSync as readFileSync4, writeFileSync, mkdirSync, chmodSync, existsSync as existsSync4, renameSync } from "fs";
-import { isAbsolute as isAbsolute3, join as join6 } from "path";
+import { basename as basename3, dirname as dirname3, isAbsolute as isAbsolute3, join as join6 } from "path";
 import { homedir as homedir3 } from "os";
 function getConfigDir() {
   return configDir();
@@ -7220,6 +6798,21 @@ function envShadowDetected(dir = process.cwd()) {
     return dotenvValuesForKey("DATABASE_URL", dir).size > 0;
   return url !== "" && effectiveEnvDatabaseUrl(dir) === undefined;
 }
+function databaseBesideConfig(config) {
+  const recorded = config.database_path;
+  if (typeof recorded !== "string" || !isAbsolute3(recorded) || basename3(dirname3(recorded)) !== basename3(getConfigDir()) || existsSync4(recorded))
+    return;
+  const beside = join6(getConfigDir(), basename3(recorded));
+  if (!existsSync4(beside))
+    return;
+  try {
+    const made = JSON.parse(readFileSync4(join6(getConfigDir(), "persistence", "host.json"), "utf8"))?.minted_under;
+    const home = made?.gbrain_home?.trim() || made?.home;
+    return typeof home === "string" && join6(home, basename3(getConfigDir())) === dirname3(recorded) ? beside : undefined;
+  } catch {
+    return;
+  }
+}
 function loadConfig() {
   loadGbrainEnvFile(getConfigDir);
   const parsed = readConfigFileStrict(getConfigPath);
@@ -7230,9 +6823,11 @@ function loadConfig() {
   if (!dbUrl && fileConfig && Object.keys(fileConfig).every((k) => k === "skills" || k === "secrets"))
     return null;
   const inferredEngine = dbUrl ? "postgres" : fileConfig?.engine || (fileConfig?.database_path ? "pglite" : "postgres");
+  const movedDatabase = fileConfig ? databaseBesideConfig(fileConfig) : undefined;
   const merged = {
     ...fileConfig,
     engine: inferredEngine,
+    ...movedDatabase ? { database_path: movedDatabase } : {},
     ...dbUrl ? { database_url: dbUrl } : {},
     ...dbUrl ? { database_path: undefined } : {},
     ...process.env.OPENAI_API_KEY ? { openai_api_key: process.env.OPENAI_API_KEY } : {},
@@ -7998,6 +7593,7 @@ var init_config = __esm(() => {
     "mcp.publish_memory_settings",
     "mcp.publish_episodes",
     "mcp.strict_params",
+    "mcp.answer_bytes",
     "mcp.result_rows",
     "mcp.allow_session_widen",
     "entity.name_variants",
@@ -8510,6 +8106,16 @@ var init_registry = __esm(() => {
   init_contract();
   init_tier();
   init_policy();
+});
+
+// src/core/quarantine.ts
+function quarantineFilterFragment(pageAlias) {
+  return `NOT (COALESCE(${pageAlias}.frontmatter, '{}'::jsonb) ? '${QUARANTINE_KEY}')`;
+}
+var QUARANTINE_KEY = "quarantine", QUARANTINE_FILTER_FRAGMENT, CONTENT_FLAG_KEY = "content_flag";
+var init_quarantine = __esm(() => {
+  init_provenance_slug_sql();
+  QUARANTINE_FILTER_FRAGMENT = quarantineFilterFragment("p");
 });
 
 // src/core/embed-skip.ts
@@ -9248,6 +8854,298 @@ var init_engine_scope = __esm(() => {
   init_engine_scope_store();
 });
 
+// src/core/derived-state-maintainers.ts
+function requireMaintainerPoliciesSql(table, commands, pad = "  ", hint) {
+  return [
+    `IF pg_catalog.row_security_active('${table}') THEN`,
+    `  IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY[${commands.map((c) => `'${POLICY_COMMAND[c]}'`).join(",")}]) AS needed(cmd) WHERE NOT EXISTS (`,
+    `      SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = '${table}'::regclass::oid AND p.polpermissive AND p.polcmd::text IN ('*', needed.cmd)`,
+    `        AND EXISTS (SELECT 1 FROM pg_catalog.unnest(p.polroles) AS r(id) WHERE CASE WHEN r.id = 0::oid THEN true ELSE pg_catalog.pg_has_role(r.id, 'USAGE') END))) THEN`,
+    `    RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='writer_coordinator_required: writer state is unreadable to this database role',`,
+    `      TABLE=TG_TABLE_NAME, SCHEMA=TG_TABLE_SCHEMA, CONSTRAINT='managed_writer_guard:unreadable_state',`,
+    `      DETAIL=pg_catalog.jsonb_build_object('op',TG_OP,'relationship','unreadable_state','state','${table}')::text${hint ? `,
+${pad}      HINT='${hint}'` : ""};`,
+    "  END IF;",
+    "END IF;"
+  ].join(`
+${pad}`);
+}
+function requireLedgerPoliciesSql(table, commands, pad = "  ") {
+  return requireMaintainerPoliciesSql(table, commands, pad, `Give this database role a policy on ${table} allowing ${commands.join(" and ")}` + " on the rows of the sources it writes (docs/ENGINES.md#purge-and-withdrawal-guards), or connect as the table owner.");
+}
+var POLICY_COMMAND, PAGE_RETRIEVALS_FORGET_FUNCTION_SQL, CLEAR_ATOM_PAGE_STATE_FUNCTION_SQL;
+var init_derived_state_maintainers = __esm(() => {
+  POLICY_COMMAND = { SELECT: "r", INSERT: "a", UPDATE: "w", DELETE: "d" };
+  PAGE_RETRIEVALS_FORGET_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_forget_page_retrievals() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM gbrain_deleted_pages) THEN
+    ${requireMaintainerPoliciesSql("page_retrievals", ["SELECT", "DELETE"], "    ")}
+    DELETE FROM page_retrievals r USING gbrain_deleted_pages d WHERE r.page_id = d.id;
+  END IF;
+  RETURN NULL;
+END $$;`;
+  CLEAR_ATOM_PAGE_STATE_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_clear_atom_page_state() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
+BEGIN
+  IF NEW.deleted_at IS DISTINCT FROM OLD.deleted_at OR NEW.source_id IS DISTINCT FROM OLD.source_id THEN
+    ${requireMaintainerPoliciesSql("extract_atoms_page_state", ["SELECT", "DELETE"], "    ")}
+    DELETE FROM extract_atoms_page_state WHERE page_id=OLD.id;
+  END IF;
+  RETURN NEW;
+END $fn$`;
+});
+
+// src/core/facts/withdrawal-schema.ts
+function normalizeLoweredClaim(claim) {
+  let out = "";
+  for (const char of claim)
+    out += FINGERPRINT_PUNCTUATION.includes(char) ? " " : char;
+  return out.replace(/ +/g, " ").replace(/\.(?=[. ]|$)/g, " ").replace(/ +/g, " ").replace(/^ | $/g, "");
+}
+function unbackedEntitySql(r, source = `${r}.source_id`) {
+  return `COALESCE(strpos(${r}.entity_slug, '/') = 0 AND NOT EXISTS (SELECT 1 FROM pages unbacked_page
+    WHERE unbacked_page.source_id = ${source} AND unbacked_page.slug = ${r}.entity_slug AND unbacked_page.deleted_at IS NULL), false)`;
+}
+function ownedMemorySubjectSql(subject) {
+  return `(starts_with(${subject}, 'memory/members/') OR ${subject} = 'memory/scope')`;
+}
+function ownedMemoryPageRowSql(r) {
+  return `(starts_with(COALESCE(${r}.source_markdown_slug, ''), 'memory/members/') OR COALESCE(${r}.source_markdown_slug, '') = 'memory/scope')`;
+}
+function withdrawalReachedRowSql(w, f, unbacked = unbackedEntitySql(f)) {
+  return `(${w}.subject = '*' OR ${w}.subject = COALESCE(${f}.entity_slug, '*') OR (${unbacked} AND NOT ${ownedMemorySubjectSql(`${w}.subject`)}) OR (${ownedMemoryPageRowSql(f)} AND ${w}.subject = ${f}.source_markdown_slug))`;
+}
+function withdrawalCoversRowSql(w, f, unbacked = unbackedEntitySql(f)) {
+  return `(CASE WHEN starts_with(COALESCE(${f}.source_markdown_slug, ''), 'memory/members/') THEN ${w}.subject = ${f}.source_markdown_slug
+    ELSE ${withdrawalReachedRowSql(w, f, unbacked)} END)`;
+}
+function withdrawalCoversRowSplitSql(w, f) {
+  const keyedArms = withdrawalCoversRowSql(w, f, "false");
+  return {
+    keyed: `(${w}.subject = ANY(ARRAY['*', COALESCE(${f}.entity_slug, '*'), ${f}.source_markdown_slug]) AND ${keyedArms})`,
+    rowUnbacked: `(NOT starts_with(COALESCE(${f}.source_markdown_slug, ''), 'memory/members/') AND ${unbackedEntitySql(f)})`,
+    subjectReachesUnbacked: `(NOT ${ownedMemorySubjectSql(`${w}.subject`)} AND NOT ${keyedArms})`
+  };
+}
+var FINGERPRINT_PUNCTUATION = "!\"$%&'()*,-/:;<=>?@[\\]^_`{|}~‘’‚“”„«»‹›–—―…·•¡¿", NORMALIZE_CLAIM_SQL, FACT_FINGERPRINT_FUNCTION_STATEMENTS, FACT_WITHDRAWAL_PRESERVE_FUNCTION_SQL, FACT_WITHDRAWAL_SCHEMA_STATEMENTS, claimChunkKeySql = (text) => `(CASE WHEN strpos(${text},'|')>0 AND ${text} ~ '\\|[^\\n]*\\|' THEN '' ELSE ${claimKeySql(`left(pg_catalog.lower(${text}),150)`)} END COLLATE "C")`, claimKeySql = (norm) => `left(regexp_replace(${norm},'[^[:alnum:]]+|·','','g'),32)`, holdsFactsFenceSql = (page) => `(strpos(${page}compiled_truth,'gbrain:facts:')>0 OR strpos(${page}timeline,'gbrain:facts:')>0)`, WITHDRAWAL_DISCOVERY_INDEXES, FACT_WITHDRAWAL_SCHEMA_SQL, FACT_WITHDRAWAL_SUBJECT_SQL, FACT_WITHDRAWAL_NORMALIZED_SQL;
+var init_withdrawal_schema = __esm(() => {
+  init_derived_state_maintainers();
+  init_facts_fence();
+  NORMALIZE_CLAIM_SQL = `pg_catalog.btrim(pg_catalog.regexp_replace(pg_catalog.regexp_replace(pg_catalog.regexp_replace(pg_catalog.translate(pg_catalog.lower(claim), '${FINGERPRINT_PUNCTUATION.replace(/'/g, "''")}', '${" ".repeat([...FINGERPRINT_PUNCTUATION].length)}'), '[[:space:]]+', ' ', 'g'), '\\.(?=[. ]|$)', ' ', 'g'), ' +', ' ', 'g'), ' ')`;
+  FACT_FINGERPRINT_FUNCTION_STATEMENTS = [
+    `CREATE OR REPLACE FUNCTION gbrain_fact_fingerprint_v1(claim TEXT) RETURNS TEXT
+    LANGUAGE SQL IMMUTABLE STRICT AS $fn$
+      SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.regexp_replace(pg_catalog.lower(pg_catalog.btrim(claim)), '[[:space:]]+', ' ', 'g'), 'UTF8')), 'hex')
+    $fn$`,
+    `CREATE OR REPLACE FUNCTION gbrain_fact_normalize(claim TEXT) RETURNS TEXT
+    LANGUAGE SQL IMMUTABLE STRICT AS $fn$ SELECT ${NORMALIZE_CLAIM_SQL} $fn$`,
+    `CREATE OR REPLACE FUNCTION gbrain_fact_fingerprint(claim TEXT) RETURNS TEXT
+    LANGUAGE SQL IMMUTABLE STRICT AS $fn$ SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(${NORMALIZE_CLAIM_SQL}, 'UTF8')), 'hex') $fn$`
+  ];
+  FACT_WITHDRAWAL_PRESERVE_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_preserve_fact_withdrawal() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
+    DECLARE withdrawn TIMESTAMPTZ;
+    BEGIN
+      IF NEW.expired_at IS NULL THEN
+        ${requireLedgerPoliciesSql("fact_withdrawals", ["SELECT"], "        ")}
+        -- Serializes insertion with source-locked withdrawal, including a
+        -- concurrent reimport. Ordinary row locks work on both engines.
+        PERFORM id FROM sources WHERE id = NEW.source_id FOR SHARE;
+        SELECT min(w.withdrawn_at) INTO withdrawn FROM fact_withdrawals w
+          WHERE w.source_id = NEW.source_id AND w.visibility = NEW.visibility AND ${withdrawalCoversRowSql("w", "NEW")}
+            AND w.fact_hash IN (gbrain_fact_fingerprint(NEW.fact), gbrain_fact_fingerprint_v1(NEW.fact));
+        IF withdrawn IS NOT NULL THEN
+          NEW.expired_at := withdrawn;
+          NEW.valid_until := LEAST(COALESCE(NEW.valid_until, withdrawn), withdrawn);
+        END IF;
+      END IF;
+      RETURN NEW;
+    END
+    $fn$`;
+  FACT_WITHDRAWAL_SCHEMA_STATEMENTS = [
+    `CREATE TABLE IF NOT EXISTS fact_withdrawals (
+    source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    visibility TEXT NOT NULL CHECK (visibility IN ('private','world')),
+    subject TEXT NOT NULL DEFAULT '*',
+    fact_hash TEXT NOT NULL,
+    withdrawn_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (source_id, visibility, subject, fact_hash)
+  )`,
+    ...FACT_FINGERPRINT_FUNCTION_STATEMENTS,
+    FACT_WITHDRAWAL_PRESERVE_FUNCTION_SQL,
+    `DROP TRIGGER IF EXISTS facts_preserve_withdrawal ON facts`,
+    `CREATE TRIGGER facts_preserve_withdrawal BEFORE INSERT OR UPDATE OF fact, source_id, visibility, entity_slug, expired_at ON facts
+    FOR EACH ROW EXECUTE FUNCTION gbrain_preserve_fact_withdrawal()`
+  ];
+  WITHDRAWAL_DISCOVERY_INDEXES = [
+    { name: "idx_content_chunks_claim_key", table: "content_chunks", sql: `CREATE INDEX IF NOT EXISTS idx_content_chunks_claim_key ON content_chunks ((${claimChunkKeySql("chunk_text")}), id)` },
+    { name: "idx_pages_facts_fence", table: "pages", sql: `CREATE INDEX IF NOT EXISTS idx_pages_facts_fence ON pages (source_id, id) WHERE ${holdsFactsFenceSql("")}` }
+  ];
+  FACT_WITHDRAWAL_SCHEMA_SQL = FACT_WITHDRAWAL_SCHEMA_STATEMENTS.join(`;
+`) + `;
+`;
+  FACT_WITHDRAWAL_SUBJECT_SQL = `ALTER TABLE fact_withdrawals ADD COLUMN IF NOT EXISTS subject TEXT NOT NULL DEFAULT '*';
+ALTER TABLE fact_withdrawals DROP CONSTRAINT IF EXISTS fact_withdrawals_pkey;
+ALTER TABLE fact_withdrawals ADD CONSTRAINT fact_withdrawals_pkey PRIMARY KEY (source_id, visibility, subject, fact_hash);
+` + FACT_WITHDRAWAL_SCHEMA_SQL;
+  FACT_WITHDRAWAL_NORMALIZED_SQL = FACT_WITHDRAWAL_SCHEMA_SQL + `
+INSERT INTO fact_withdrawals(source_id, visibility, subject, fact_hash, withdrawn_at)
+  SELECT DISTINCT w.source_id, w.visibility, w.subject, gbrain_fact_fingerprint(f.fact), w.withdrawn_at
+  FROM fact_withdrawals w JOIN facts f ON f.source_id = w.source_id AND f.visibility = w.visibility
+    AND gbrain_fact_fingerprint_v1(f.fact) = w.fact_hash
+  ON CONFLICT DO NOTHING;
+DROP INDEX IF EXISTS idx_facts_withdrawal_fingerprint;
+CREATE INDEX idx_facts_withdrawal_fingerprint ON facts (source_id, visibility, gbrain_fact_fingerprint(fact));
+UPDATE facts f SET expired_at = w.withdrawn_at, valid_until = LEAST(COALESCE(f.valid_until, w.withdrawn_at), w.withdrawn_at)
+  FROM (SELECT source_id, visibility, subject, fact_hash, min(withdrawn_at) AS withdrawn_at FROM fact_withdrawals
+    GROUP BY source_id, visibility, subject, fact_hash) w
+  WHERE f.expired_at IS NULL AND f.source_id = w.source_id AND f.visibility = w.visibility
+    AND (w.subject = '*' OR w.subject = f.entity_slug) AND gbrain_fact_fingerprint(f.fact) = w.fact_hash;
+`;
+});
+
+// src/core/facts/purge-schema.ts
+var RLS = (table) => `DO $rls$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles r WHERE pg_has_role(current_user, r.oid, 'USAGE') AND (r.rolbypassrls OR r.rolsuper))
+    AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('${table}') AND NOT c.relrowsecurity) THEN
+    ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
+  END IF;
+END $rls$;`, MEMORY_PURGE_SCHEMA_SQL, rederiveRowIdSql = (alias) => `CASE WHEN ${alias}.derived_id ~ '^(0|[1-9][0-9]{0,17})$' OR (${alias}.derived_id ~ '^[1-9][0-9]{18}$' AND ${alias}.derived_id <= '9223372036854775807') THEN ${alias}.derived_id::bigint END`, FACT_PURGES_SUBJECT_INDEX, FACT_PURGES_ALL_SUBJECTS_INDEX, FACT_PURGE_LOOKUP_INDEX_SQL, REFUSE_PURGED_FACT_FUNCTION_SQL, REFUSE_PURGED_TAKE_FUNCTION_SQL, REFUSE_PURGED_PAGE_FUNCTION_SQL, MEMORY_PURGE_GUARD_SQL;
+var init_purge_schema = __esm(() => {
+  init_derived_state_maintainers();
+  init_withdrawal_schema();
+  MEMORY_PURGE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS fact_purges (
+  source_id   TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  visibility  TEXT NOT NULL CHECK (visibility IN ('private','world')),
+  subject     TEXT NOT NULL DEFAULT '*',
+  fact_hash   TEXT NOT NULL,
+  request_id  UUID,
+  actor       TEXT,
+  reason      TEXT,
+  purged_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (source_id, visibility, subject, fact_hash)
+);
+${RLS("fact_purges")}
+CREATE TABLE IF NOT EXISTS take_purges (
+  source_id   TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  subject     TEXT NOT NULL DEFAULT '*',
+  claim_hash  TEXT NOT NULL,
+  request_id  UUID,
+  purged_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (source_id, subject, claim_hash)
+);
+${RLS("take_purges")}
+CREATE TABLE IF NOT EXISTS page_purges (
+  source_id    TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  content_hash TEXT NOT NULL,
+  slug         TEXT NOT NULL,
+  request_id   UUID,
+  purged_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (source_id, content_hash)
+);
+${RLS("page_purges")}
+CREATE TABLE IF NOT EXISTS derivation_inputs (
+  derived_table TEXT NOT NULL,
+  derived_id    TEXT NOT NULL,
+  input_table   TEXT NOT NULL,
+  input_id      TEXT NOT NULL,
+  source_id     TEXT REFERENCES sources(id) ON DELETE CASCADE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (derived_table, derived_id, input_table, input_id)
+);
+CREATE INDEX IF NOT EXISTS idx_derivation_inputs_input ON derivation_inputs (input_table, input_id);
+${RLS("derivation_inputs")}
+CREATE TABLE IF NOT EXISTS needs_rederive (
+  derived_table TEXT NOT NULL,
+  derived_id    TEXT NOT NULL,
+  source_id     TEXT REFERENCES sources(id) ON DELETE CASCADE,
+  request_id    UUID,
+  reason        TEXT NOT NULL,
+  marked_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (derived_table, derived_id)
+);
+${RLS("needs_rederive")}
+`;
+  FACT_PURGES_SUBJECT_INDEX = {
+    name: "fact_purges_subject_idx",
+    table: "fact_purges",
+    sql: "CREATE INDEX IF NOT EXISTS fact_purges_subject_idx ON fact_purges (source_id, subject, fact_hash) INCLUDE (visibility, purged_at)"
+  };
+  FACT_PURGES_ALL_SUBJECTS_INDEX = {
+    name: "fact_purges_all_subjects_idx",
+    table: "fact_purges",
+    sql: "CREATE INDEX IF NOT EXISTS fact_purges_all_subjects_idx ON fact_purges (source_id, purged_at) WHERE subject = '*'"
+  };
+  FACT_PURGE_LOOKUP_INDEX_SQL = `
+${FACT_PURGES_SUBJECT_INDEX.sql};
+${FACT_PURGES_ALL_SUBJECTS_INDEX.sql};
+`;
+  REFUSE_PURGED_FACT_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_refuse_purged_fact() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
+  BEGIN
+    ${requireLedgerPoliciesSql("fact_purges", ["SELECT"], "    ")}
+    PERFORM id FROM sources WHERE id = NEW.source_id FOR SHARE;
+    IF EXISTS (SELECT 1 FROM fact_purges
+      WHERE source_id = NEW.source_id AND visibility = NEW.visibility
+        AND (subject = '*' OR subject = NEW.entity_slug OR ${unbackedEntitySql("NEW")})
+        AND fact_hash = gbrain_fact_fingerprint(NEW.fact)) THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'purged_content: this claim was purged from this source and cannot be saved again',
+        DETAIL = json_build_object('table', 'facts', 'hash8', left(gbrain_fact_fingerprint(NEW.fact), 8))::text;
+    END IF;
+    RETURN NEW;
+  END
+  $fn$`;
+  REFUSE_PURGED_TAKE_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_refuse_purged_take() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
+  DECLARE src TEXT; subj TEXT;
+  BEGIN
+    ${requireLedgerPoliciesSql("pages", ["SELECT"], "    ")}
+    ${requireLedgerPoliciesSql("take_purges", ["SELECT"], "    ")}
+    SELECT p.source_id, p.slug INTO src, subj FROM pages p WHERE p.id = NEW.page_id;
+    IF src IS NOT NULL AND EXISTS (SELECT 1 FROM take_purges
+      WHERE source_id = src AND (subject = '*' OR subject = subj)
+        AND claim_hash = gbrain_fact_fingerprint(NEW.claim)) THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001',
+        MESSAGE = 'purged_content: this take claim was purged from this source and cannot be saved again',
+        DETAIL = json_build_object('table', 'takes', 'hash8', left(gbrain_fact_fingerprint(NEW.claim), 8))::text;
+    END IF;
+    RETURN NEW;
+  END
+  $fn$`;
+  REFUSE_PURGED_PAGE_FUNCTION_SQL = `CREATE OR REPLACE FUNCTION gbrain_refuse_purged_page() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
+  BEGIN
+    -- No column list on the trigger: a column-scoped trigger would pin pages.source_id and content_hash.
+    IF NEW.content_hash IS NOT NULL
+      AND (TG_OP = 'INSERT' OR NEW.content_hash IS DISTINCT FROM OLD.content_hash OR NEW.source_id IS DISTINCT FROM OLD.source_id) THEN
+      ${requireLedgerPoliciesSql("page_purges", ["SELECT"], "      ")}
+      IF EXISTS (SELECT 1 FROM page_purges WHERE source_id = NEW.source_id AND content_hash = NEW.content_hash) THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0001',
+          MESSAGE = 'purged_content: this page content was purged from this source and cannot be saved again',
+          DETAIL = json_build_object('table', 'pages', 'hash8', left(NEW.content_hash, 8))::text;
+      END IF;
+    END IF;
+    RETURN NEW;
+  END
+  $fn$`;
+  MEMORY_PURGE_GUARD_SQL = `
+${REFUSE_PURGED_FACT_FUNCTION_SQL};
+DROP TRIGGER IF EXISTS facts_refuse_purged ON facts;
+CREATE TRIGGER facts_refuse_purged BEFORE INSERT OR UPDATE OF fact, source_id, visibility, entity_slug ON facts
+  FOR EACH ROW EXECUTE FUNCTION gbrain_refuse_purged_fact();
+${REFUSE_PURGED_TAKE_FUNCTION_SQL};
+DROP TRIGGER IF EXISTS takes_refuse_purged ON takes;
+CREATE TRIGGER takes_refuse_purged BEFORE INSERT OR UPDATE OF claim, page_id ON takes
+  FOR EACH ROW EXECUTE FUNCTION gbrain_refuse_purged_take();
+${REFUSE_PURGED_PAGE_FUNCTION_SQL};
+DROP TRIGGER IF EXISTS pages_refuse_purged ON pages;
+CREATE TRIGGER pages_refuse_purged BEFORE INSERT OR UPDATE ON pages
+  FOR EACH ROW EXECUTE FUNCTION gbrain_refuse_purged_page();
+`;
+});
+
 // src/core/engine-errors.ts
 var TrustFloorError;
 var init_engine_errors = __esm(() => {
@@ -9277,6 +9175,9 @@ function factWithdrawnArmSql(alias) {
 }
 function factWithdrawnClauseSql(alias) {
   return `(NOT ${ANY_WITHDRAWAL_SQL} OR ${alias}.expired_at IS NOT NULL OR NOT EXISTS (${factWithdrawnArmSql(alias)}))`;
+}
+function withdrawnFactHiddenSql(alias) {
+  return `(${WITHDRAWALS_READABLE_SQL} AND ${factWithdrawnClauseSql(alias)})`;
 }
 function factQuarantineExtraArmsSql(alias) {
   const prov = factProvenanceSlugSql(alias);
@@ -9556,6 +9457,251 @@ var init_sync = __esm(() => {
 });
 
 // src/core/takes-fence.ts
+function reservationRow(rowNum) {
+  return { rowNum, claim: TAKE_RESERVATION_CLAIM, kind: "take", holder: "world", weight: 0, source: TAKE_RESERVATION_SOURCE, active: false };
+}
+function isValidHolder(holder) {
+  return HOLDER_REGEX.test(holder);
+}
+function takesHeaderRewriteWarnings(headerCells) {
+  const out = [];
+  const lower = headerCells.map((c) => c.trim().toLowerCase());
+  if (lower.length < TAKES_REQUIRED_BASE_COUNT) {
+    out.push(`TAKES_HEADER_NON_CANONICAL: takes header has ${lower.length} columns ` + `(expected at least ${TAKES_REQUIRED_BASE_COUNT}: ${TAKES_BASE_COLUMNS.slice(0, TAKES_REQUIRED_BASE_COUNT).join(" | ")})`);
+  }
+  const baseCount = Math.min(lower.length, TAKES_BASE_COLUMNS.length);
+  for (let pos = 0;pos < baseCount; pos++) {
+    const canonical = TAKES_BASE_COLUMNS[pos];
+    const ok = lower[pos] === canonical || pos === 3 && lower[pos] === "holder";
+    if (!ok) {
+      out.push(`TAKES_HEADER_NON_CANONICAL: takes header column ${pos + 1} does not match canonical "${canonical}"`);
+    }
+  }
+  const seenExtra = new Set;
+  for (let pos = TAKES_BASE_COLUMNS.length;pos < lower.length; pos++) {
+    const col = lower[pos];
+    if (!RESOLUTION_HEADER_SET.has(col)) {
+      out.push(`TAKES_HEADER_NON_CANONICAL: takes header has unsupported column at position ${pos + 1}`);
+    } else if (seenExtra.has(col)) {
+      out.push(`TAKES_HEADER_NON_CANONICAL: takes header repeats resolution column "${col}" at position ${pos + 1}`);
+    } else {
+      seenExtra.add(col);
+    }
+  }
+  return out;
+}
+function parseQualityCell(raw) {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed)
+    return;
+  if (QUALITY_VALUES.has(trimmed))
+    return trimmed;
+  return;
+}
+function parseFloatCell(raw) {
+  return parsePlainNumberCell(raw);
+}
+function parseStringCell2(raw) {
+  const trimmed = raw.trim();
+  return trimmed ? trimmed : undefined;
+}
+function parseWeightCell(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed.endsWith("%"))
+    return parsePlainNumberCell(trimmed);
+  const percent = parsePlainNumberCell(trimmed.slice(0, -1));
+  return percent === undefined ? undefined : percent / 100;
+}
+function parseSinceCell(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed)
+    return {};
+  const rangeMatch = trimmed.match(/^(.+?)\s*(?:→|->)\s*(.+)$/);
+  if (rangeMatch) {
+    return { since: rangeMatch[1].trim(), until: rangeMatch[2].trim() };
+  }
+  return { since: trimmed };
+}
+function parseTakesFence(body) {
+  const { beginIdx, endIdx } = locateOutsideCode(body, TAKES_FENCE_BEGIN, TAKES_FENCE_END);
+  const warnings = [];
+  if (beginIdx === -1 && endIdx === -1) {
+    if (indexOfOutsideCode(body, "gbrain:takes:begin") !== -1) {
+      warnings.push('TAKES_FENCE_NEAR_MISS: found "gbrain:takes:begin" but not the exact ' + `marker "${TAKES_FENCE_BEGIN}" — use the three-dash comment form`);
+    }
+    return { takes: [], warnings, reservedRowNums: [] };
+  }
+  if (beginIdx === -1 || endIdx === -1) {
+    warnings.push("TAKES_FENCE_UNBALANCED: missing begin or end marker");
+    return { takes: [], warnings, reservedRowNums: [] };
+  }
+  if (endIdx < beginIdx) {
+    warnings.push("TAKES_FENCE_UNBALANCED: end marker before begin");
+    return { takes: [], warnings, reservedRowNums: [] };
+  }
+  const inner = body.slice(beginIdx + TAKES_FENCE_BEGIN.length, endIdx);
+  const lines = inner.split(`
+`);
+  const takes = [];
+  const reservedRowNums = [];
+  const rewriteWarnings = [];
+  let sawHeader = false;
+  let headerWidth = 0;
+  const resolutionColIdx = {};
+  const seenRowNums = new Set;
+  for (let i = 0;i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim())
+      continue;
+    const cells = parseRowCells(line);
+    if (!cells) {
+      rewriteWarnings.push(`TAKES_FENCE_NON_TABLE_LINE: non-table line inside takes fence (line ${i + 1})`);
+      continue;
+    }
+    if (!sawHeader) {
+      const lower = cells.map((c) => c.toLowerCase());
+      if (lower.includes("claim") && lower.includes("kind")) {
+        sawHeader = true;
+        headerWidth = cells.length;
+        rewriteWarnings.push(...takesHeaderRewriteWarnings(cells));
+        for (const tok of RESOLUTION_HEADER_TOKENS) {
+          const idx = lower.indexOf(tok, TAKES_BASE_COLUMNS.length);
+          if (idx !== -1)
+            resolutionColIdx[tok] = idx;
+        }
+        continue;
+      }
+      warnings.push(`TAKES_TABLE_MALFORMED: row before header: "${line.trim()}"`);
+      continue;
+    }
+    if (isSeparatorRow(cells))
+      continue;
+    if (cells.length < 6) {
+      warnings.push(`TAKES_TABLE_MALFORMED: only ${cells.length} cells in row "${line.trim()}"`);
+      continue;
+    }
+    const [rowNumStr, claimRaw, kindRaw, holderRaw, weightRaw, sinceRaw, sourceRaw = ""] = cells;
+    const rowNum = parseInt(rowNumStr, 10);
+    if (!Number.isFinite(rowNum) || rowNum <= 0) {
+      warnings.push(`TAKES_TABLE_MALFORMED: invalid row_num "${rowNumStr}"`);
+      continue;
+    }
+    if (seenRowNums.has(rowNum)) {
+      warnings.push(`TAKES_ROW_NUM_COLLISION: duplicate row_num ${rowNum}`);
+      continue;
+    }
+    seenRowNums.add(rowNum);
+    const kind = kindRaw.trim().toLowerCase();
+    if (!TAKE_KIND_VALUES.has(kind)) {
+      warnings.push(`TAKES_TABLE_MALFORMED: unknown kind "${kindRaw}" (expected fact|take|bet|hunch)`);
+      continue;
+    }
+    const holderTrimmed = holderRaw.trim();
+    if (!isValidHolder(holderTrimmed)) {
+      warnings.push(`TAKES_HOLDER_INVALID: "${holderTrimmed}" in row ${rowNumStr} (expected: world | brain | people/<slug> | companies/<slug>)`);
+    }
+    const weight = parseWeightCell(weightRaw);
+    if (weight === undefined) {
+      warnings.push(`TAKES_TABLE_MALFORMED: non-numeric weight "${weightRaw}"`);
+      continue;
+    }
+    const { text: claimText, struck } = stripStrikethrough(claimRaw);
+    if (struck && claimText === TAKE_RESERVATION_CLAIM && sourceRaw.trim() === TAKE_RESERVATION_SOURCE) {
+      reservedRowNums.push(rowNum);
+      const reset = kindRaw.trim() === "take" && holderRaw.trim() === "world" && weight === 0;
+      if (!reset || [sinceRaw, ...cells.slice(TAKES_BASE_COLUMNS.length)].some((c) => c.trim())) {
+        rewriteWarnings.push(`TAKES_RESERVATION_TEXT: row ${rowNum} keeps a removed take's number and also holds other values`);
+      }
+      continue;
+    }
+    if (cells.length > headerWidth && cells.slice(headerWidth).some((c) => c.trim())) {
+      rewriteWarnings.push(`TAKES_TABLE_EXTRA_CELLS: row ${rowNum} has ${cells.length} cells, more than its ${headerWidth} columns`);
+    }
+    const { since, until } = parseSinceCell(sinceRaw);
+    const cellAt = (col) => {
+      const idx = resolutionColIdx[col];
+      if (idx === undefined)
+        return;
+      return idx < cells.length ? cells[idx] : undefined;
+    };
+    const resolvedAt = cellAt("resolved");
+    const qualityRaw = cellAt("quality");
+    const evidenceRaw = cellAt("evidence");
+    const valueRaw = cellAt("value");
+    const unitRaw = cellAt("unit");
+    const byRaw = cellAt("by");
+    const resolvedQuality = qualityRaw !== undefined ? parseQualityCell(qualityRaw) : undefined;
+    if (qualityRaw !== undefined && qualityRaw.trim() !== "" && resolvedQuality === undefined) {
+      rewriteWarnings.push(`TAKES_QUALITY_UNRECOGNIZED: row ${rowNum} has an unrecognized quality value (expected correct|incorrect|partial|unresolvable)`);
+    }
+    const resolvedValue = valueRaw !== undefined ? parseFloatCell(valueRaw) : undefined;
+    if (valueRaw !== undefined && valueRaw.trim() !== "" && resolvedValue === undefined) {
+      rewriteWarnings.push(`TAKES_VALUE_NON_CANONICAL: row ${rowNum} has a non-numeric value cell (expected a plain number)`);
+    }
+    const resolvedOutcome = resolvedQuality === "correct" ? true : resolvedQuality === "incorrect" ? false : undefined;
+    takes.push({
+      rowNum,
+      claim: claimText,
+      kind,
+      holder: holderRaw.trim(),
+      weight,
+      sinceDate: since,
+      untilDate: until,
+      source: sourceRaw.trim() || undefined,
+      active: !struck,
+      resolvedAt: resolvedAt ? parseStringCell2(resolvedAt) : undefined,
+      resolvedQuality,
+      resolvedOutcome,
+      resolvedEvidence: evidenceRaw ? parseStringCell2(evidenceRaw) : undefined,
+      resolvedValue,
+      resolvedUnit: unitRaw ? parseStringCell2(unitRaw) : undefined,
+      resolvedBy: byRaw ? parseStringCell2(byRaw) : undefined
+    });
+  }
+  if (!sawHeader && takes.length === 0 && lines.some((l) => l.trim().startsWith("|"))) {
+    warnings.push("TAKES_TABLE_MALFORMED: pipe-rows present but no recognizable header");
+  }
+  return { takes, warnings, reservedRowNums, ...rewriteWarnings.length ? { rewriteWarnings } : {} };
+}
+function renderTakesFence(takes, reservedRowNums = []) {
+  const hasAnyResolution = takes.some((t) => t.resolvedQuality !== undefined || t.resolvedAt !== undefined || t.resolvedEvidence !== undefined || t.resolvedValue !== undefined || t.resolvedUnit !== undefined || t.resolvedBy !== undefined);
+  const header = hasAnyResolution ? `| # | claim | kind | who | weight | since | source | resolved | quality | evidence | value | unit | by |` : `| # | claim | kind | who | weight | since | source |`;
+  const separator = hasAnyResolution ? `|---|-------|------|-----|--------|-------|--------|----------|---------|----------|-------|------|----|` : `|---|-------|------|-----|--------|-------|--------|`;
+  const live = new Set(takes.map((t) => t.rowNum));
+  const reserved = [...new Set(reservedRowNums)].filter((n) => !live.has(n)).sort((a, b) => a - b);
+  const ordered = [];
+  for (const t of takes) {
+    while (reserved.length && reserved[0] < t.rowNum)
+      ordered.push(reservationRow(reserved.shift()));
+    ordered.push(t);
+  }
+  ordered.push(...reserved.map(reservationRow));
+  const rows = ordered.map((t) => {
+    const claimCell = t.active ? t.claim : `~~${t.claim}~~`;
+    const sinceCell = t.untilDate ? `${t.sinceDate ?? ""} → ${t.untilDate}` : t.sinceDate ?? "";
+    const w = formatWeight(t.weight);
+    const source = t.source ?? "";
+    const safe = escapeFenceCell;
+    const baseCells = `| ${t.rowNum} | ${safe(claimCell)} | ${t.kind} | ${safe(t.holder)} | ${w} | ${safe(sinceCell)} | ${safe(source)} |`;
+    if (!hasAnyResolution)
+      return baseCells;
+    const resolved = t.resolvedAt ? safe(t.resolvedAt) : "";
+    const quality = t.resolvedQuality ?? "";
+    const evidence = t.resolvedEvidence ? safe(t.resolvedEvidence) : "";
+    const value = t.resolvedValue !== undefined ? String(t.resolvedValue) : "";
+    const unit = t.resolvedUnit ? safe(t.resolvedUnit) : "";
+    const by = t.resolvedBy ? safe(t.resolvedBy) : "";
+    return `${baseCells} ${resolved} | ${quality} | ${evidence} | ${value} | ${unit} | ${by} |`;
+  });
+  const inner = ["", "", header, separator, ...rows, ""].join(`
+`);
+  return `${TAKES_FENCE_BEGIN}${inner}${TAKES_FENCE_END}`;
+}
+function formatWeight(w) {
+  if (Number.isInteger(w))
+    return w.toFixed(1);
+  return String(parseFloat(w.toFixed(2)));
+}
 function stripTakesFence(body) {
   if (typeof body !== "string")
     return body;
@@ -9570,7 +9716,7 @@ function stripTakesFence(body) {
   }
   return out + (truncatedAt === -1 ? body.slice(cursor) : body.slice(cursor, truncatedAt));
 }
-var TAKES_FENCE_BEGIN = "<!--- gbrain:takes:begin -->", TAKES_FENCE_END = "<!--- gbrain:takes:end -->", HOLDER_REGEX, TAKE_KIND_VALUES, QUALITY_VALUES, RESOLUTION_HEADER_TOKENS, RESOLUTION_HEADER_SET, TAKES_PAIR;
+var TAKE_RESERVATION_CLAIM = "(removed)", TAKE_RESERVATION_SOURCE = "removed", TAKES_FENCE_BEGIN = "<!--- gbrain:takes:begin -->", TAKES_FENCE_END = "<!--- gbrain:takes:end -->", HOLDER_REGEX, TAKE_KIND_VALUES, QUALITY_VALUES, TAKES_BASE_COLUMNS, RESOLUTION_HEADER_TOKENS, RESOLUTION_HEADER_SET, TAKES_REQUIRED_BASE_COUNT = 6, TAKES_PAIR;
 var init_takes_fence = __esm(() => {
   init_sync();
   init_fence_shared();
@@ -9578,6 +9724,7 @@ var init_takes_fence = __esm(() => {
   HOLDER_REGEX = new RegExp(`^(?:world|brain|(?:people|companies)/${SLUG_SEGMENT_PATTERN.source}|${SLUG_SEGMENT_PATTERN.source})$`, "u");
   TAKE_KIND_VALUES = new Set(["fact", "take", "bet", "hunch"]);
   QUALITY_VALUES = new Set(["correct", "incorrect", "partial", "unresolvable"]);
+  TAKES_BASE_COLUMNS = ["#", "claim", "kind", "who", "weight", "since", "source"];
   RESOLUTION_HEADER_TOKENS = ["resolved", "quality", "evidence", "value", "unit", "by"];
   RESOLUTION_HEADER_SET = new Set(RESOLUTION_HEADER_TOKENS);
   TAKES_PAIR = [{ begin: TAKES_FENCE_BEGIN, end: TAKES_FENCE_END }];
@@ -11879,6 +12026,8 @@ function sanitizeRemoteBody(body, opts = {}) {
         output.push(text);
     } else if (region.pair === 0)
       output.push(renderFactsRegion(text, opts.includeWithdrawn, opts.omitRows));
+    else if (opts.openTakes?.size)
+      output.push(renderOpenTakes(text, opts.openTakes));
   }
   output.push(truncatedAt === -1 ? body.slice(cursor) : body.slice(cursor, truncatedAt));
   return output.join("");
@@ -11890,6 +12039,11 @@ function renderFactsRegion(region, includeWithdrawn = false, omitRows) {
       return renderFactsTable(parsed.facts.filter((row) => row.visibility === "world" && (includeWithdrawn || !row.forgotten) && !omitRows?.has(row.rowNum)));
   } catch {}
   return "";
+}
+function renderOpenTakes(region, open) {
+  const { takes, warnings } = parseTakesFence(region);
+  const shown = warnings.length ? [] : takes.filter((t) => t.holder === "world" && open.has(t.rowNum));
+  return shown.length ? renderTakesFence(shown) : "";
 }
 var PROTECTED_PAIRS;
 var init_remote_body = __esm(() => {
@@ -12843,6 +12997,199 @@ var init_content_sanity = __esm(() => {
       applies_to: "title"
     }
   ]);
+});
+
+// src/core/address-logins.ts
+function anyCase(source) {
+  const both = (letters) => letters.toLowerCase() + letters.toUpperCase();
+  let [exact, out] = [0, ""];
+  for (const [part] of source.matchAll(/\\(?:p\{\w+\}|u[0-9a-f]{4}|.)|\[(?:\\p\{\w+\}|\\.|[^\]\\])*\]|\(\?-i:|\(|\)|[^]/giu)) {
+    if (exact) {
+      out += part === "(?-i:" ? "(?:" : part;
+      exact += part.startsWith("(") ? 1 : part === ")" ? -1 : 0;
+    } else if (part === "(?-i:")
+      [exact, out] = [1, `${out}(?:`];
+    else if (part.length > 1 && part.startsWith("["))
+      out += part.replace(/^\[\^?/, (open) => open + both((part.replace(/\\(?:p\{\w+\}|.)/giu, "").match(/\p{L}(?:-\p{L})?/gu) ?? []).join("")));
+    else
+      out += /^\p{L}$/u.test(part) && both(part) !== part + part ? `[${both(part)}]` : part;
+  }
+  return out;
+}
+function gluedToAddress(run) {
+  let at = 0;
+  while (at < run.length) {
+    const next = GLUE_RES.map((re) => {
+      re.lastIndex = at;
+      return re.exec(run)?.[0].length ?? 0;
+    }).find((length) => length > 0);
+    if (!next)
+      return false;
+    at += next;
+  }
+  return true;
+}
+function isGluedLogin(before, address, after) {
+  const local = address.slice(0, address.indexOf("@"));
+  if (/%[0-9a-f]{2}/i.test(local))
+    return true;
+  let run = /\S*$/.exec(before)[0].replaceAll("\\/", "/");
+  if (!run || VALUE_OPENS_RE.test(run))
+    return false;
+  if (GIVEN_LOGIN_RE.test(before) || !run.includes("://") && run.includes(":") && OPTION_RE.test(before.slice(0, before.length - run.length)))
+    return true;
+  const scheme = run.lastIndexOf("://");
+  if (scheme >= 0) {
+    const name = run.slice(0, scheme);
+    const rest = run.slice(scheme + 3);
+    if (!rest && (/^(?:git|hg)$/.test(local) || /(?:mailto|ssh|sftp)$/i.test(name)))
+      return false;
+    const authority = PARAMETER_AFTER_HOST_RE.exec(rest)?.[1] ?? rest.split(/[/?#]/, 1)[0];
+    const ended = ENDED_LINK_RE.exec(rest);
+    if (ended)
+      run = rest.slice(ended[0].length);
+    else if (authority === rest || authority && !WHOLE_HOST_RE.test(authority) || authority.includes(":") && !/(?:https?|wss?)$/i.test(name) || /^:\d{2,5}(?!\d)/.test(after))
+      return true;
+    else {
+      const path = rest.slice(authority.length);
+      const quote = /\\?["'`<>|]/.exec(path);
+      run = quote ? path.slice(quote.index) : path.replace(/^.*[/?&#=]/, "");
+    }
+  } else if (/^:\d{2,5}(?!\d)/.test(after) && /[:/]/.test(run))
+    return true;
+  run = run.replace(/^[^\s"']{0,64}(?:href|src|class|id|title)=(\\?["'])[^"'\s:@]*\1>/i, "");
+  if (!run.replace(/(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)/g, "").includes(":"))
+    run = run.replace(/^.*[,;|]/, "");
+  const folder = /^["'`(<[]{0,3}(?:~|\.{1,2}|[A-Za-z]:)?[\\/](?!\/)(?:[^\s:@/\\]{1,128}[\\/])*(?:[^\s:@/\\]{1,64}-)?$/.test(run) || scheme < 0 && /^(?:[^\s:@]{0,256}(?:\[\[|\]\(|(?:href|src)=\\?["']))[^\s:@"'<>()[\]]{0,256}$/i.test(run) || scheme < 0 && /\.(?:mdx?|json|ya?ml|txt|html?|csv)$/i.test(address) && /^[^\s:@]{0,256}\/$/.test(run);
+  return !folder && !gluedToAddress(run);
+}
+function isPasswordColumn({ line, table }, start) {
+  if (!table.length || start > 8 * BEFORE_CHARS)
+    return false;
+  const before = line.slice(0, start);
+  return [..."|\t;,"].some((sign) => {
+    if (!before.includes(sign))
+      return false;
+    const width = line.split(sign, 64).length;
+    const head = table.map((row) => row.includes(sign) ? row.split(sign, 64).map((name) => name.trim()) : []).find((names) => names.length === width && names.every((name) => name.split(/\s+/).length <= 3 && !/[.!?:]$/.test(name)));
+    const name = head?.[before.split(sign, 64).length - 1] ?? "";
+    return PASSWORD_WORD_RE.test(name) || WEAK_WORD_RE.test(name);
+  });
+}
+function isSaidPassword(place, before, start, end) {
+  const after = place.line.slice(end, end + AFTER_CHARS);
+  if (/^[\s"'-]{0,24}value["']?\s?[:=]/i.test(before))
+    before = `${place.previous} ${before.trimStart()}`;
+  before = before.replace(NO_PASSWORD_RE, "");
+  if (NAMED_BEFORE_RE.test(before) || PASSWORD_AFTER_RE.test(after) || PASSWORD_OPTION_RE.test(before) || /\S[ \t]{1,4}-$/.test(before) && /^p/i.test(place.line.slice(start, end)))
+    return 2;
+  if (OPTION_RE.test(before) || WEAK_BEFORE_RE.test(before) || PAIR_BEFORE_RE.test(before) || isPasswordColumn(place, start))
+    return 1;
+  const opens = /^[\s"'`*_(<>\\[-]*$/.test(before);
+  if (opens && NAMED_ABOVE_RE.test(place.above))
+    return /^["'`*_)>\].,]*\s*$/.test(after) ? 2 : 1;
+  const said = PASSWORD_WORD_RE.test(before) || opens && (PASSWORD_WORD_RE.test(place.above) || WEAK_ABOVE_RE.test(place.above));
+  return said && (NEW_VALUE_RE.test(before) || !FOR_ADDRESS_RE.test(before)) ? 1 : 0;
+}
+function loginAddresses(text, before = "") {
+  if (!text.includes("@"))
+    return [];
+  const out = [];
+  let [from, above, previous] = [0, before, ""];
+  let table = [];
+  let continued = false;
+  for (const line of text.split(`
+`)) {
+    const shown = line.trim();
+    if (line.includes("@"))
+      for (const hit of line.matchAll(ADDRESS_RE)) {
+        const [start, end] = [hit.index, hit.index + hit[0].length];
+        const local = hit[0].slice(0, hit[0].indexOf("@"));
+        const escape = line[start - 1] === "\\" ? /^u[0-9a-f]{4}/i.exec(local)?.[0].length ?? 0 : 0;
+        const lead = (continued ? "\\ " : "") + unescaped(line.slice(Math.max(0, start - BEFORE_CHARS), start + escape))[continued ? "trimStart" : "toString"]();
+        const glued = isGluedLogin(lead, hit[0].slice(escape), line.slice(end, end + 8));
+        const said = glued ? 2 : isSaidPassword({ line, above, previous, table }, lead, start, end);
+        if (said)
+          out.push({ start: from + start, end: from + end, sure: said === 2 });
+      }
+    continued = shown.endsWith("\\");
+    if (!shown) {
+      table = [];
+      if (!/[:=：]["'`*_]{0,3}$/.test(above))
+        above = "";
+    } else if (table.length < 6)
+      table.push(line);
+    if (shown && !/^[|:\s-]+$|^```/.test(shown))
+      above = asAbove(shown);
+    if (shown)
+      previous = shown.slice(-AFTER_CHARS);
+    from += line.length + 1;
+  }
+  return out;
+}
+function sureLogins(texts, befores = []) {
+  const out = new Set;
+  texts.forEach((text, i) => {
+    for (const { start, end, sure } of loginAddresses(text, befores[i])) {
+      if (!sure)
+        continue;
+      out.add(text.slice(start, end));
+      if (/\s-$/.test(text.slice(Math.max(0, start - 2), start)) && /^p\w/i.test(text.slice(start, end)))
+        out.add(text.slice(start + 1, end));
+    }
+  });
+  return out;
+}
+function loginSpans(text, sure = sureLogins([text]), before = "") {
+  if (!text.includes("@"))
+    return [];
+  const out = new Map(loginAddresses(text, before).map(({ start, end }) => [start, { start, end }]));
+  if (sure.size) {
+    for (const hit of text.matchAll(ADDRESS_RE))
+      if (sure.has(hit[0]))
+        out.set(hit.index, { start: hit.index, end: hit.index + hit[0].length });
+  }
+  return [...out.values()].sort((a, b) => a.start - b.start);
+}
+var ADDRESS_RE, BEFORE_CHARS, AFTER_CHARS, PASSWORD_WORD = "(?:pass(?:word|wd|code|phrase|wort)|pwd|kennwort|wachtwoord|contrase(?:ñ|n)a|mot de passe|senha|parola|has(?:ł|l)o|пароль|密码|密碼|口令|パスワード|비밀번호)", PASSWORD_WORD_RE, SOFT_WORD = "(?:pw|sshpass|passkey|basic[_-]?auth|creds?|credentials?|secret|token|(?:api|access|secret|private|license|encryption|master|signing|session|client|auth|service[ _-]?role|app|webhook|stripe|anon|deploy|pre-?shared)[ _-]?key|psk|masterauth)", HOLDER = "(?:owner|e-?mail|holder|contact|name|recipient|(?<!pass\\w{0,5}[_-]?)user(?!\\d))", inName = (word) => `(?:(?<![a-z])(?:db|pg|smtp|imap|mail|ftp|ssh|redis|mysql|postgres|auth|client|admin|root|user|app|bot|my|store|srcstore|deststore|keystore|truststore|key|bind|require|access|refresh|proxy|ldap|api|jwt|shared|webhook)?${word}|(?<=[a-z])(?-i:Pass|Pw|Pin|Secret|Token|(?:Api|Access|Secret|Private|License|Master)Key)|(?<=[A-Z])(?-i:PASS|PW|SECRET|TOKEN))` + `\\d{0,3}(?:[_-](?!${HOLDER})[\\w-]{1,30}|(?!${HOLDER})(?-i:(?<=[a-z])[A-Z]\\w{0,20}))?(?![a-z]|[_-]${HOLDER})`, WEAK_WORD, ANY_WORD, NO_PASSWORD_RE, WEAK_WORD_RE, WEAK_ABOVE_RE, NAMED_ABOVE_RE, VALUE_START = "[\\s\"'`*_(<\\\\]{0,12}(?:[^\\s,;&@\"'`]|(?<=\\w)'){0,64}$", NAMED_BEFORE_RE, WEAK_BEFORE_RE, PAIR_BEFORE_RE, PASSWORD_AFTER_RE, OPTION_RE, PASSWORD_OPTION_RE, GIVEN_LOGIN_RE, FOR_ADDRESS_RE, NEW_VALUE_RE, HOST = "(?:localhost|[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){1,8})(?::\\d{2,5})?", WHOLE_HOST_RE, PARAMETER_AFTER_HOST_RE, ENDED_LINK_RE, VALUE_OPENS_RE, GLUE_RES, unescaped = (text) => text.replace(/\\u([0-9a-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16))), asAbove = (line) => line.length <= 40 || /[:=：]["'`*_]{0,3}$/.test(line) ? line.slice(-BEFORE_CHARS) : "";
+var init_address_logins = __esm(() => {
+  ADDRESS_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+  [BEFORE_CHARS, AFTER_CHARS] = [512, 128];
+  PASSWORD_WORD_RE = new RegExp(PASSWORD_WORD, "i");
+  WEAK_WORD = inName(`(?:${SOFT_WORD}|pass|pin)`);
+  ANY_WORD = `(?:${PASSWORD_WORD}\\w{0,30}|${WEAK_WORD})`;
+  NO_PASSWORD_RE = new RegExp(`(?<![a-z0-9])(?:1password|lastpass)(?![a-z])|${PASSWORD_WORD}[\\w-]{0,30}?${HOLDER}(?![a-z0-9-])`, "giu");
+  WEAK_WORD_RE = new RegExp(anyCase(WEAK_WORD));
+  WEAK_ABOVE_RE = new RegExp(anyCase(`^[^\\p{L}]{0,8}${WEAK_WORD}[^\\p{L}]{0,4}$|${WEAK_WORD}[^\\n]{0,40}[:=：]["'\`*_]{0,3}$|(?<![a-z])pw\\s?\\?$`), "u");
+  NAMED_ABOVE_RE = new RegExp(anyCase(`${ANY_WORD}["'\`*_]{0,3}\\s?[:=：]["'\`*_]{0,3}$`), "u");
+  NAMED_BEFORE_RE = new RegExp(anyCase(`(?:${PASSWORD_WORD}[\\w-]{0,30}|${WEAK_WORD})(?:\\s(?:for|of|with|on|in)\\s[^\\n]{1,60}?|\\s?\\([^()\\n]{1,40}\\))?["'\`*_\\\\)]{0,4}\\s{0,4}(?:[:=：|]|[-=]>|→|(?:is|was|are|ist)(?:\\snow)?\\s)${VALUE_START}` + `|${PASSWORD_WORD}\\s{1,4}["'\`][^\\s"'\`]{0,64}$|(?<![a-z])(?:identified by|bearer|authorization["']?\\s?[:=]\\s?["']?[\\w-]{1,20})\\s${VALUE_START}` + `|(?:<[\\w:.-]{0,30}?${ANY_WORD}(?:\\s[^<>\\n]{1,200})?>|\\s--?[\\w-]{0,20}${WEAK_WORD}\\s|(?:^|\\s)(?:requirepass|masterauth|bindpw)\\s|(?-i:(?:^|\\s)(?:ENV|ARG)|config(?:ure)? set)\\s\\S{0,60}?${ANY_WORD}\\s|(?:login|user)\\s\\S{1,64}\\s{1,4}password\\s|(?-i:[A-Z]_(?:AUTH|PAT)|(?:^|[\\s:])_auth|"(?:auth|pat)")["']?\\s?[:=]|[?&](?:key|auth)=)${VALUE_START}|(?:^|\\s)user\\s\\S{1,64}\\son\\s(?:\\S{1,40}\\s){0,6}>[^\\s@]{0,64}$` + `|(?:(?:name|key)["']?\\s?[:=]\\s?["']?[\\w.-]{0,60}?${ANY_WORD}["']?,?\\s{0,4}["']?value["']?\\s?[:=]|${ANY_WORD}["']?\\s(?:[^\\n]{0,60}\\s)?--(?:body|value)[\\s=])${VALUE_START}`));
+  WEAK_BEFORE_RE = new RegExp(anyCase(`(?:${WEAK_WORD}\\s{0,4}(?:-(?!-[a-z])|–|—)|(?:${inName(SOFT_WORD)}|(?-i:_PASS))\\s(?!\\s{0,11}-))${VALUE_START}`));
+  PAIR_BEFORE_RE = /(?<![a-z/.])(?:log[ -]?in|creds?|credentials?)(?![a-z])[^\n]{1,80}?\s?[/|]\s?["'`*_]{0,4}$/i;
+  PASSWORD_AFTER_RE = new RegExp(`^["'\`*_)>\\]]{0,4}\\s{0,4}(?:[(<←=-]{1,2}\\s{0,4}|(?:is|was|ist|es|est|as|als)\\s(?:[a-z]{1,12}\\s){0,3})(?:${PASSWORD_WORD}|(?:pw|pin)(?![a-z]))|^["']?\\s?\\|\\s?[^\\n]{1,80}?--(?:password-stdin|with-token)`, "i");
+  OPTION_RE = /\S[ \t]{1,4}-(?:[A-Za-z](?:[ \t]{1,4}["'`]?[^\s@{}"'`:/=]{0,16}|[^\sA-Za-z:/][^\s@{}"'`:/]{0,16}))?$/;
+  PASSWORD_OPTION_RE = /\S[ \t]{1,4}-[pP](?:[ \t]{1,4}["'`]?|["'`][^\s/:]{0,32}|[^\sA-Za-z/:]{1,4})$/;
+  GIVEN_LOGIN_RE = /(?:(?:^|\s)-{1,2}[A-Za-z][\w-]{0,30}[ \t]{1,4}|=(?!["'`]{0,2}(?:from|to|b?cc):)|proxy["']?\s{0,2}:\s{0,2})["'`]{0,2}(?!(?:mailto|serviceAccount):)[\w.-]{1,64}:["'`]?[^\s@:/,;&|"'`]{0,64}$/i;
+  FOR_ADDRESS_RE = new RegExp("(?<![\\p{L}\\p{N}])(?:(?:for|für|pour|para|via|cc|contact|owner|holder|recipient|ask|e-?mail(?:ed|ing|s)?(?: address)?(?:\\s(?:is|was))?|mail|mailto|user(?:[ _-]?(?:name|id))?|log ?in as|sign ?in as|from:|to:)" + "|(?:sen[dt]|sends|sending|(?:e-?)?mailed|forward(?:ed)?|writes?|wrote|goes|went|delivered|invited?|belongs|assigned|granted)\\s(?:[^\\s@]{1,30}\\s){0,5}to)[\"'`*_\\\\]{0,4}\\s{0,4}[:=：]?[\\s\"'`*_(<\\[\\\\]{0,8}$", "iu");
+  NEW_VALUE_RE = /(?<![a-z])(?:chang\w*|(?:re)?set|updat\w*|switch\w*|rotat\w*|turn\w*)\s(?:[^\s@]{1,30}\s){0,8}to:?[\s"'`*_(<]{0,8}$/i;
+  WHOLE_HOST_RE = new RegExp(`^(?:${HOST}|[A-Za-z0-9-]{1,63})$`);
+  PARAMETER_AFTER_HOST_RE = new RegExp(`^(${HOST})&[\\w.-]{1,64}=`);
+  ENDED_LINK_RE = new RegExp(`^${HOST}(?=\\\\?["'\`]|[,;|)\\]>}])`);
+  VALUE_OPENS_RE = /(?:(?:^|[{,[])\\?["'][^"'\\]{1,64}\\?["']:\[?|\\?["'][\]}]?,\[?)\\?["'](?:mailto:)?$/;
+  GLUE_RES = [
+    /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,24}(?![\w:/@-])/y,
+    /(?:e-?mails?|e-?mail[_ -]?address|mailto|from|to|cc|bcc|reply-to|uid|serviceAccount|google|acct|contact)(?:[*_]{1,2})?:/iy,
+    /[\p{L}\p{N}]{0,12}(?:邮箱|邮件|信箱|郵箱|郵件|メール|アドレス|이메일|메일|почта):/uy,
+    /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]{1,512}(?!:)/uy,
+    /\\?["'`][^"'`:/@\\]{0,64}\\?["'`]:/y,
+    /[\w.-]{1,64}=(?!(?!mailto|serviceAccount)[\w-]{1,30}:)/iy,
+    /[\w-]{1,64}:(?=\\$)/y,
+    /<\/?[a-z][a-z0-9]{0,10}\/?>/iy,
+    /&[a-z]{2,6};/iy,
+    /[\dTZ:.+-]{4,40}(?=[,;|"'\\])/y,
+    /[\p{L}\p{N}_.$#%+-]{1,64}(?=[<>(){}[\]"'`*,;|~!?&\\]|[^\x00-\x7f\p{L}\p{N}])/uy,
+    /[<>(){}[\]"'`*_~|,;.!?&#+=\\-]|[^\x00-\x7f\p{L}\p{N}]/uy,
+    /@$/y
+  ];
 });
 
 // src/core/skillpack/harvest-lint.ts
@@ -14131,6 +14478,7 @@ var init_render = __esm(() => {
   init_speaker_owner();
   init_content_sanity();
   init_secret_scan();
+  init_address_logins();
   init_harvest_lint();
   init_batch_rows();
   init_outside_content();
@@ -14639,10 +14987,27 @@ var init_write_gate_store = __esm(() => {
   FROM write_gate_holds`;
 });
 
+// src/core/access/reads-complete-sql.ts
+var ownerOnlyReadsCompleteExpr = (rel, cmd) => `pg_catalog.has_table_privilege(${rel}, CASE ${cmd} WHEN 'a' THEN 'INSERT' ELSE 'SELECT' END)
+    AND (NOT pg_catalog.row_security_active(${rel}) OR (
+      EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = ${rel} AND p.polpermissive AND p.polcmd::text IN ('*', ${cmd})
+        AND EXISTS (SELECT 1 FROM pg_catalog.unnest(p.polroles) AS r(id) WHERE r.id = 0::oid OR pg_catalog.pg_has_role(r.id, 'USAGE'))
+        AND pg_catalog.pg_get_expr(CASE ${cmd} WHEN 'a' THEN coalesce(p.polwithcheck, p.polqual) ELSE p.polqual END, p.polrelid) = 'true')
+      AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = ${rel} AND NOT p.polpermissive AND p.polcmd::text IN ('*', ${cmd})
+        AND EXISTS (SELECT 1 FROM pg_catalog.unnest(p.polroles) AS r(id) WHERE r.id = 0::oid OR pg_catalog.pg_has_role(r.id, 'USAGE')))))`;
+
 // src/core/facts/private-fact-pages.ts
 function factOnMemberPageSql(f) {
   const member = (expr) => `left(${expr}, ${MEMBER_PAGE_PREFIX.length}) = '${MEMBER_PAGE_PREFIX}'`;
   return `(${member(`${f}.source_markdown_slug`)} OR ${member(`${f}.entity_slug`)} OR ${member(`(${factProvenanceSlugSql(f)})`)})`;
+}
+function factOriginGoneSql(f) {
+  const prov = `(${factProvenanceSlugSql(f)})`;
+  return `(${prov} IS NOT NULL AND NOT ${livePage(f, prov, "op")}) OR ${factInputGoneSql(f)}`;
+}
+function factInputGoneSql(f, counts) {
+  return `(NOT ${INPUTS_READ_COMPLETE_SQL} OR (${factDerivationInputPagesExistSql("odm_any")}
+    AND EXISTS (SELECT 1 ${factDerivationInputPageJoinSql(f, "odm", "odmp", { leftJoin: true })} AND (odmp.id IS NULL OR odmp.slug LIKE '%~purged-' || odmp.id)${counts ? ` AND ${counts("odm")}` : ""})))`;
 }
 function factPageReasons(f) {
   const prov = `(${factProvenanceSlugSql(f)})`;
@@ -14655,7 +15020,7 @@ function factPageReasons(f) {
     ["holding_page_missing", `${holding} IS NOT NULL AND NOT ${livePage(f, holding, "oh")}`],
     ["holding_page_quarantined", `${holding} IS NOT NULL AND ${livePage(f, holding, "oh", `NOT ${quarantineFilterFragment("oh")}`)}`],
     ["provenance_private", `(${prov} IS NOT NULL AND ${anyPrivatePage(f, prov, "op")}) OR ${diPrivate} OR ${rnPrivate}`],
-    ["provenance_unresolved", `${prov} IS NOT NULL AND NOT ${livePage(f, prov, "op")}`],
+    ["provenance_unresolved", factOriginGoneSql(f)],
     ["provenance_quarantined", `${prov} IS NOT NULL AND ${livePage(f, prov, "op", `NOT ${quarantineFilterFragment("op")}`)}`],
     ["entity_page_private", `${f}.entity_slug IS NOT NULL AND ${anyPrivatePage(f, `${f}.entity_slug`, "oe")}`]
   ];
@@ -14664,12 +15029,14 @@ function factPagesOpenSql(f) {
   return `NOT COALESCE(${factOnMemberPageSql(f)} OR ${factPageReasons(f).map(([, condition]) => `(${condition})`).join(" OR ")}, false)`;
 }
 var transcriptLanesSql = (f) => `(${f}.source LIKE 'cli:extract-conversation-facts%' OR ${f}.source IN ('hook:writeback', 'hook:compact', 'sweep:corpus')
-  OR ${f}.source LIKE 'transcript:%' OR ${f}.source LIKE 'connector:%')`, unpagedFactSql = (f) => `(${f}.source_markdown_slug IS NULL OR ${transcriptLanesSql(f)})`, anyPrivatePage = (f, slug, alias) => `EXISTS (SELECT 1 FROM pages ${alias} WHERE ${alias}.source_id = ${f}.source_id AND ${alias}.slug = ${slug} AND ${derivationPrivateSql(alias)})`, livePage = (f, slug, alias, extra = "true") => `EXISTS (SELECT 1 FROM pages ${alias} WHERE ${alias}.source_id = ${f}.source_id AND ${alias}.slug = ${slug} AND ${alias}.deleted_at IS NULL AND ${extra})`;
+  OR ${f}.source LIKE 'transcript:%' OR ${f}.source LIKE 'connector:%')`, unpagedFactSql = (f) => `(${f}.source_markdown_slug IS NULL OR ${transcriptLanesSql(f)})`, anyPrivatePage = (f, slug, alias) => `EXISTS (SELECT 1 FROM pages ${alias} WHERE ${alias}.source_id = ${f}.source_id AND ${alias}.slug = ${slug} AND ${derivationPrivateSql(alias)})`, livePage = (f, slug, alias, extra = "true") => `EXISTS (SELECT 1 FROM pages ${alias} WHERE ${alias}.source_id = ${f}.source_id AND ${alias}.slug = ${slug} AND ${alias}.deleted_at IS NULL AND ${extra})`, INPUTS_READ_COMPLETE_SQL, endedWithoutInputSql = (f, states) => `(${f}.expired_at IS NOT NULL AND ${f}.row_num IS NOT NULL AND ${f}.visibility = 'private' AND ${states} AND ${factInputGoneSql(f)})`, cameFromClosedPageSql = (f) => `EXISTS (SELECT 1 FROM derivation_inputs closed_di
+    WHERE closed_di.derived_table = 'facts' AND closed_di.derived_id = ${f}.id::text AND closed_di.input_table = 'pages' AND starts_with(closed_di.input_id, '~closed:'))`;
 var init_private_fact_pages = __esm(() => {
   init_principals();
   init_quarantine();
   init_private_visibility();
   init_provenance_slug_sql();
+  INPUTS_READ_COMPLETE_SQL = `(SELECT ${ownerOnlyReadsCompleteExpr("'public.derivation_inputs'::pg_catalog.regclass", "'r'")})`;
 });
 
 // src/core/access/member-facts.ts
@@ -14690,7 +15057,7 @@ function memberFactAdmitSql(alias) {
     SELECT 1 FROM pages member_page WHERE member_page.source_id = ${alias}.source_id AND member_page.slug = ${alias}.source_markdown_slug
       AND member_page.deleted_at IS NULL AND member_page.page_readers && ARRAY['member:${member}']::text[]
       AND ${privatePagesFilterForCaller("member_page")}
-      AND ${factOriginAllowedOnTargetSql(alias, "member_page")}))`;
+      AND ${factOriginReadsToMemberSql(alias, "member_page")}))`;
 }
 function grantedPrivateFactSql(alias) {
   const sources = privateFactSources();
@@ -14736,7 +15103,7 @@ function factOriginAllowedOnTargetSql(f, t, opts) {
 function factOriginAllowedInSourceSql(f, opts) {
   return `EXISTS (SELECT 1 FROM (SELECT -1::integer AS id, ${f}.source_id, ''::text AS slug, 'note'::text AS type, NULL::text[] AS page_readers, '{}'::jsonb AS frontmatter, NULL::text[] AS folder_rule_ids) fo_src WHERE ${factOriginAllowedOnTargetSql(f, "fo_src", { prospective: true, requireEntityWithinTarget: opts?.requireUnrestrictedEntity })})`;
 }
-var memberPageSlug = (member) => `${MEMBER_PAGE_PREFIX}${member}`;
+var memberPageSlug = (member) => `${MEMBER_PAGE_PREFIX}${member}`, factOriginReadsToMemberSql = (f, t) => `(${factOriginAllowedOnTargetSql(f, t)} AND NOT ${cameFromClosedPageSql(f)})`;
 var init_member_facts = __esm(() => {
   init_private_visibility();
   init_facts_fence();
@@ -14794,7 +15161,8 @@ function heldNarrowerByRowSql(sourceId, slug, rowNum) {
   return `EXISTS (SELECT 1 FROM facts hr WHERE ${heldNarrowerSql("hr", sourceId, slug)} AND hr.row_num = ${rowNum})`;
 }
 function heldNarrowerByClaimSql(sourceId, slug, claim, partial = "false") {
-  return `EXISTS (SELECT 1 FROM facts hc WHERE ${heldNarrowerSql("hc", sourceId, slug)} AND ${heldStatesSql("hc", claim, partial)})`;
+  return `EXISTS (SELECT 1 FROM facts hc WHERE hc.source_id = ${sourceId} AND hc.source_markdown_slug = ${slug} AND (hc.expired_at IS NULL OR ${endedWithoutInputSql("hc", heldStatesSql("hc", claim, partial))})
+    AND ${heldNarrowerAdmitExclusionSql("hc")} AND ${heldStatesSql("hc", claim, partial)})`;
 }
 function heldWorldEligibleClaimSql(sourceId, slug, claim, partial = "false") {
   return `EXISTS (SELECT 1 FROM facts hw WHERE ${heldPageSql("hw", sourceId, slug)} AND hw.visibility = 'world' AND (hw.valid_until IS NULL OR hw.valid_until > now()) AND ${projectionEligibleSql("facts", "hw", undefined)} AND ${factOriginAllowedInSourceSql("hw", { requireUnrestrictedEntity: true })} AND ${heldStatesSql("hw", claim, partial)})`;
@@ -14871,6 +15239,7 @@ var init_fence_overlay = __esm(() => {
   init_private_visibility();
   init_remote_body();
   init_links_fence();
+  init_private_fact_pages();
   MARKERS = new Map(TRUST_TIERS.flatMap((tier) => [false, true].map((unconfirmed) => [fenceTrustMarker(tier, unconfirmed), { tier, unconfirmed }])));
   pendingRows = new AsyncLocalStorage11;
   factHoldFingerprint = gateHoldFingerprint;
@@ -15848,7 +16217,7 @@ function windowsPipeName(path) {
 import { createHash as createHash4 } from "node:crypto";
 import { accessSync, chmodSync as chmodSync2, constants, lstatSync as lstatSync2, mkdirSync as mkdirSync2, realpathSync as realpathSync3 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { basename as basename3, dirname as dirname3, join as join10, resolve as resolve2, win32 } from "node:path";
+import { basename as basename4, dirname as dirname4, join as join10, resolve as resolve2, win32 } from "node:path";
 function pipe(path) {
   return process.platform === "win32" && PIPE_PREFIX.test(path);
 }
@@ -15862,16 +16231,16 @@ function uid() {
   return value;
 }
 function canonicalPath(path) {
-  let parent = resolve2(dirname3(path));
-  const suffix = [basename3(path)];
+  let parent = resolve2(dirname4(path));
+  const suffix = [basename4(path)];
   for (;; ) {
     try {
       return join10(realpathSync3(parent), ...suffix);
     } catch (error) {
-      if (error.code !== "ENOENT" || dirname3(parent) === parent)
+      if (error.code !== "ENOENT" || dirname4(parent) === parent)
         throw error;
-      suffix.unshift(basename3(parent));
-      parent = dirname3(parent);
+      suffix.unshift(basename4(parent));
+      parent = dirname4(parent);
     }
   }
 }
@@ -15906,7 +16275,7 @@ function windowsLocalIpcSocketPath(legacyPath, profileDir, canonical) {
   return win32.join(profileDir, ".gbrain", "run", `${kind}-${key}.sock`);
 }
 function fallback(path) {
-  return process.platform !== "win32" && [systemRoot(), ...process.platform === "darwin" ? ["/tmp"] : []].includes(dirname3(dirname3(path))) && /^gbi-\d+-[a-f0-9]{64}$/.test(basename3(dirname3(path))) && basename3(path) === "s";
+  return process.platform !== "win32" && [systemRoot(), ...process.platform === "darwin" ? ["/tmp"] : []].includes(dirname4(dirname4(path))) && /^gbi-\d+-[a-f0-9]{64}$/.test(basename4(dirname4(path))) && basename4(path) === "s";
 }
 function missing(error) {
   return error.code === "ENOENT";
@@ -15917,16 +16286,16 @@ function prepareLocalIpcPath(legacyPath, createParent = false, probe = false) {
     return windowsPipeName(path);
   if (!fallback(path)) {
     if (createParent) {
-      mkdirSync2(dirname3(path), { recursive: true, mode: 448 });
+      mkdirSync2(dirname4(path), { recursive: true, mode: 448 });
       if (process.platform !== "win32")
-        chmodSync2(dirname3(path), 448);
+        chmodSync2(dirname4(path), 448);
     }
     return path;
   }
   const root = lstatSync2(systemRoot());
   if (!root.isDirectory() || root.isSymbolicLink() || root.uid !== 0 || (root.mode & 18) !== 0 && (root.mode & 512) === 0)
     throw new Error("Unsafe system directory for local IPC.");
-  const parent = dirname3(path);
+  const parent = dirname4(path);
   if (createParent) {
     try {
       mkdirSync2(parent, { mode: 448 });
@@ -16045,7 +16414,7 @@ import {
   readFileSync as readFileSync9,
   writeFileSync as writeFileSync2
 } from "node:fs";
-import { join as join11, dirname as dirname4 } from "node:path";
+import { join as join11, dirname as dirname5 } from "node:path";
 function resolveSocketPath(dataDir) {
   return localIpcSocketPath(join11(assertValidPgliteDatabasePathForConfig(dataDir), SOCK_NAME));
 }
@@ -16205,7 +16574,7 @@ function ensureIpcSecretAtPath(p) {
     }
   } catch {}
   const secret = randomBytes(32).toString("hex");
-  mkdirSync3(dirname4(p), { recursive: true, mode: 448 });
+  mkdirSync3(dirname5(p), { recursive: true, mode: 448 });
   writeFileSync2(p, secret + `
 `, { mode: 384 });
   try {
@@ -16786,6 +17155,194 @@ var init_door = __esm(() => {
   STORAGE_DOOR = Symbol("gbrain.storage_door");
 });
 
+// src/core/source-config-sql.ts
+var SOURCE_CONFIG_OBJECT_SQL = `(
+  WITH RECURSIVE
+  root_layers(value, depth) AS (
+    SELECT COALESCE(config, '{}'::jsonb), 0
+    UNION ALL
+    SELECT gbrain_try_jsonb(value #>> '{}'), depth + 1
+      FROM root_layers
+     WHERE depth < 10
+       AND jsonb_typeof(value) = 'string'
+       AND gbrain_try_jsonb(value #>> '{}') IS NOT NULL
+  ),
+  root(value) AS (
+    SELECT value FROM root_layers ORDER BY depth DESC LIMIT 1
+  ),
+  fragment_seeds(ordinality, value) AS (
+    SELECT 0::bigint, value FROM root WHERE jsonb_typeof(value) = 'object'
+    UNION ALL
+    SELECT item.ordinality, item.value
+      FROM root,
+           LATERAL jsonb_array_elements(
+             CASE WHEN jsonb_typeof(root.value) = 'array' THEN root.value ELSE '[]'::jsonb END
+           ) WITH ORDINALITY AS item(value, ordinality)
+  ),
+  fragment_layers(ordinality, value, depth) AS (
+    SELECT ordinality, value, 0 FROM fragment_seeds
+    UNION ALL
+    SELECT ordinality, gbrain_try_jsonb(value #>> '{}'), depth + 1
+      FROM fragment_layers
+     WHERE depth < 10
+       AND jsonb_typeof(value) = 'string'
+       AND gbrain_try_jsonb(value #>> '{}') IS NOT NULL
+  ),
+  fragments AS (
+    SELECT DISTINCT ON (ordinality) ordinality, value
+      FROM fragment_layers
+     ORDER BY ordinality, depth DESC
+  )
+  SELECT COALESCE(
+    jsonb_object_agg(entry.key, entry.value ORDER BY fragments.ordinality),
+    '{}'::jsonb
+  )
+    FROM fragments
+    CROSS JOIN LATERAL jsonb_each(
+      CASE WHEN jsonb_typeof(fragments.value) = 'object'
+           THEN fragments.value
+           ELSE '{}'::jsonb
+      END
+    ) AS entry(key, value)
+)`, REPAIR_SOURCE_CONFIG_SQL;
+var init_source_config_sql = __esm(() => {
+  REPAIR_SOURCE_CONFIG_SQL = `UPDATE sources SET config = ${SOURCE_CONFIG_OBJECT_SQL} ` + `WHERE jsonb_typeof(config) <> 'object';`;
+});
+
+// src/core/engine-sql/executor.ts
+function throwIfAborted(opts) {
+  if (opts?.signal?.aborted)
+    throw new DOMException("aborted", "AbortError");
+}
+var JSONB_PARAM;
+var init_executor = __esm(() => {
+  JSONB_PARAM = Symbol("gbrain.engine-sql.jsonb");
+});
+
+// src/core/facts/rename-records-sql.ts
+var RENAMES = `(SELECT source_id, old_slug, new_slug, created_at AS at FROM slug_rename_history
+  UNION ALL SELECT source_id, alias_slug, canonical_slug, created_at FROM slug_aliases a WHERE a.notes = 'rename'
+    AND NOT EXISTS (SELECT 1 FROM slug_rename_history h WHERE h.source_id = a.source_id AND h.old_slug = a.alias_slug AND h.new_slug = a.canonical_slug AND h.created_at >= a.created_at))`, record = (which) => `EXISTS (SELECT 1 FROM ${RENAMES} e WHERE e.source_id = f.source_id AND ${which})`, HELD_BY_LATER;
+var init_rename_records_sql = __esm(() => {
+  HELD_BY_LATER = `r.at <= f.created_at AND EXISTS (SELECT 1 FROM pages q CROSS JOIN LATERAL (SELECT 'infinity'::timestamptz AS at WHERE q.slug = r.old_slug
+    UNION ALL SELECT e.at FROM ${RENAMES} e WHERE e.source_id = q.source_id AND e.old_slug = r.old_slug AND e.new_slug = q.slug AND e.at >= f.created_at) gone
+  WHERE q.source_id = f.source_id AND q.id <> p.id AND q.deleted_at IS NULL
+    AND (q.created_at BETWEEN r.at AND f.created_at OR ${record("e.new_slug = q.slug AND e.old_slug <> r.old_slug AND e.at BETWEEN r.at AND f.created_at")})
+    AND NOT ${record("e.new_slug = q.slug AND e.old_slug NOT IN (r.old_slug, q.slug) AND e.at > f.created_at AND e.at < gone.at")}
+    AND NOT EXISTS (SELECT 1 FROM page_versions v WHERE v.page_id = q.id AND v.is_deleted AND v.snapshot_at >= f.created_at))`;
+});
+
+// src/core/facts/gone-page-readers.ts
+var PAGE_READER_TABLES, GUARD_TABLES, readsCompleteSql = (tables) => `NOT EXISTS (
+  SELECT 1 FROM pg_catalog.unnest(ARRAY[${tables.map((t) => `'public.${t}'`).join(",")}]::text[]) AS guard(rel)
+   WHERE pg_catalog.to_regclass(guard.rel) IS NULL
+      OR NOT (${ownerOnlyReadsCompleteExpr("pg_catalog.to_regclass(guard.rel)", "'r'")}))`, FACTS_NARROWABLE_SQL, LEFT_UNBACKED_SQL = `COALESCE(strpos(f.entity_slug, '/') = 0 AND NOT EXISTS (SELECT 1 FROM pages b WHERE b.source_id = f.source_id AND b.slug = f.entity_slug AND b.deleted_at IS NULL
+      AND NOT COALESCE(b.id = ANY($5::bigint[]), false)), false)`, NARROW_SQL;
+var init_gone_page_readers = __esm(() => {
+  init_owner_only();
+  init_principals();
+  init_sql();
+  init_basename_dirs();
+  init_contract();
+  init_private_visibility();
+  init_private_fact_pages();
+  init_provenance_slug_sql();
+  init_rename_records_sql();
+  init_withdrawal_schema();
+  PAGE_READER_TABLES = [
+    "pages",
+    "page_versions",
+    "sources",
+    "facts",
+    "links",
+    "derivation_inputs",
+    "needs_rederive",
+    "slug_aliases",
+    "slug_rename_history",
+    "access_rules",
+    "access_pending_coverage",
+    "access_policy_state",
+    "access_group_members"
+  ];
+  GUARD_TABLES = [...PAGE_READER_TABLES, "takes", "timeline_entries"];
+  FACTS_NARROWABLE_SQL = `(${readsCompleteSql(["facts", "sources", "derivation_inputs", "needs_rederive", "fact_withdrawals", "fact_purges"])}
+  AND COALESCE(${ownerOnlyReadsCompleteExpr("pg_catalog.to_regclass('public.facts')", "'w'")}, false))`;
+  NARROW_SQL = `WITH claims AS MATERIALIZED (SELECT * FROM unnest($1::text[]::bigint[], $2::text[], $3::text[], $4::text[]) AS c(id, source_id, hash, hash_v1)),
+    records AS MATERIALIZED (SELECT p.source_id, p.fact_hash AS hash, p.subject, 'purged' AS kind FROM fact_purges p WHERE p.source_id = ANY($2::text[]) AND p.visibility = 'private' AND p.fact_hash = ANY($3::text[])
+      UNION ALL SELECT w.source_id, w.fact_hash, w.subject, CASE w.visibility WHEN 'private' THEN 'withdrawn' ELSE 'shared' END FROM fact_withdrawals w WHERE w.source_id = ANY($2::text[]) AND w.fact_hash = ANY($3::text[] || $4::text[])),
+    met AS MATERIALIZED (SELECT c.id, r.subject, r.hash, r.kind FROM records r JOIN claims c ON c.source_id = r.source_id AND r.hash IN (c.hash, c.hash_v1)),
+    settled AS MATERIALIZED (SELECT DISTINCT f.id FROM met w JOIN facts f ON f.id = w.id
+      WHERE CASE w.kind WHEN 'purged' THEN w.hash = gbrain_fact_fingerprint(f.fact) AND (w.subject = '*' OR w.subject = f.entity_slug OR ${unbackedEntitySql("f")})
+        WHEN 'withdrawn' THEN f.expired_at IS NULL AND ${withdrawalCoversRowSql("w", "f", LEFT_UNBACKED_SQL)} ELSE NOT ${withdrawnFactHiddenSql("f")} END),
+    narrowed AS (UPDATE facts SET visibility = 'private' WHERE id = ANY($1::text[]::bigint[]) AND visibility = 'world' AND id NOT IN (SELECT id FROM settled))
+    SELECT 1`;
+});
+// src/core/engine-sql/sources.ts
+async function listActiveSourceConfigs(exec) {
+  return exec.executeRaw(`SELECT id, config, archived FROM sources WHERE archived = false ORDER BY id`);
+}
+async function readSourceRow(exec, sourceId) {
+  const [row] = await exec.executeRaw("SELECT id, local_path, config, archived FROM sources WHERE id=$1", [sourceId]);
+  return row ?? null;
+}
+async function getSource(exec, sourceId) {
+  const rows = await exec.executeRaw(`SELECT id, name, local_path, last_commit, last_sync_at, config, created_at,
+            contextual_retrieval_mode, trust_frontmatter_overrides
+     FROM sources WHERE id = $1`, [sourceId]);
+  return rows[0] ?? null;
+}
+async function listLocalPathSources(exec) {
+  return exec.executeRaw(`SELECT id, local_path, archived FROM sources WHERE local_path IS NOT NULL`);
+}
+async function listSourceRoutingRows(exec) {
+  return exec.executeRaw(`SELECT id, local_path, archived, config, EXISTS (SELECT 1 FROM pages WHERE source_id = 'default') AS default_has_pages FROM sources ORDER BY id`);
+}
+async function countDefaultSourceSplit(exec) {
+  const rows = await exec.executeRaw(`SELECT
+       COALESCE(SUM(CASE WHEN source_id = 'default' THEN 1 ELSE 0 END), 0) AS default_pages,
+       COALESCE(SUM(CASE WHEN source_id <> 'default' THEN 1 ELSE 0 END), 0) AS non_default_pages,
+       COUNT(DISTINCT source_id) FILTER (WHERE source_id <> 'default') AS non_default_sources
+     FROM pages
+     WHERE deleted_at IS NULL`);
+  const r = rows[0];
+  return {
+    defaultPages: Number(r?.default_pages) || 0,
+    nonDefaultPages: Number(r?.non_default_pages) || 0,
+    nonDefaultSources: Number(r?.non_default_sources) || 0
+  };
+}
+function advanceSyncCheckpointFragment(input) {
+  return sqlFragment`
+    UPDATE sources SET last_commit = ${input.commit}, last_sync_at = now(),
+      config = jsonb_set(${trustedSql(SOURCE_CONFIG_OBJECT_SQL)}, '{slug_root_mode}',
+        to_jsonb(CASE WHEN ${input.keepPinnedSlugMode}::boolean THEN COALESCE(config->>'slug_root_mode', ${input.slugMode}::text) ELSE ${input.slugMode}::text END)),
+      newest_content_at = (SELECT MAX(updated_at) FROM pages WHERE source_id = ${input.sourceId} AND deleted_at IS NULL)
+    WHERE id = ${input.sourceId} AND incarnation = ${input.incarnation}::uuid
+      AND (last_commit IS NOT DISTINCT FROM ${input.from}::text OR (${input.acceptAtCommit}::boolean AND last_commit = ${input.commit}))
+      AND (${input.keepPinnedSlugMode}::boolean OR config->>'slug_root_mode' IS NULL OR config->>'slug_root_mode' = ${input.slugMode})
+    RETURNING id`;
+}
+async function countSourcePages(exec, sourceId, opts) {
+  const sql = opts?.includeDeleted === true ? "SELECT COUNT(*)::int AS n FROM pages WHERE source_id = $1" : "SELECT COUNT(*)::int AS n FROM pages WHERE source_id = $1 AND deleted_at IS NULL";
+  const [row] = await exec.executeRaw(sql, [sourceId]);
+  return Number(row?.n ?? 0);
+}
+var PINNED_SLUG_MODE_SQL = "SELECT config->>'slug_root_mode' AS mode FROM sources WHERE id = $1 AND incarnation = $2::uuid", ADVANCE_SYNC_CHECKPOINT_SQL;
+var init_sources = __esm(() => {
+  init_purge_schema();
+  init_source_config_sql();
+  init_executor();
+  init_fragment();
+  init_fragment();
+  init_gone_page_readers();
+  init_quarantine();
+  init_owner_only_sources();
+  ADVANCE_SYNC_CHECKPOINT_SQL = [
+    renderFragment(advanceSyncCheckpointFragment({ sourceId: "", incarnation: "", commit: null, from: null, acceptAtCommit: false, slugMode: "", keepPinnedSlugMode: false })).text,
+    PINNED_SLUG_MODE_SQL
+  ];
+});
+
 // src/core/levenshtein.ts
 function editDistance(a, b) {
   if (a === b)
@@ -16895,7 +17452,7 @@ var init_git_env = __esm(() => {
 });
 
 // src/core/bun-start-flags.ts
-import { dirname as dirname5, isAbsolute as isAbsolute5, normalize, resolve as resolve3, sep as sep3 } from "path";
+import { dirname as dirname6, isAbsolute as isAbsolute5, normalize, resolve as resolve3, sep as sep3 } from "path";
 import { fileURLToPath } from "node:url";
 function isOwnScript(file) {
   if (typeof file !== "string" || !isAbsolute5(file))
@@ -16926,7 +17483,7 @@ function withBunStartFlags(argv) {
     return [...argv];
   return [...argv.slice(0, at + 1), ...bunStartArgs(argv.slice(at + 1, script)), ...argv.slice(script)];
 }
-var BUN_START_FLAGS, srcRoot = () => resolve3(dirname5(fileURLToPath(import.meta.url)), ".."), isBun = (program) => typeof program === "string" && /(?:^|[\\/])bun(?:-[a-z0-9-]+)?(?:\.exe)?$/i.test(program), isGbrainCli = (file) => /[\\/]src[\\/]cli\.ts$/.test(file), nameOf = (arg) => arg === "-c" ? "--config" : arg.split("=")[0];
+var BUN_START_FLAGS, srcRoot = () => resolve3(dirname6(fileURLToPath(import.meta.url)), ".."), isBun = (program) => typeof program === "string" && /(?:^|[\\/])bun(?:-[a-z0-9-]+)?(?:\.exe)?$/i.test(program), isGbrainCli = (file) => /[\\/]src[\\/]cli\.ts$/.test(file), nameOf = (arg) => arg === "-c" ? "--config" : arg.split("=")[0];
 var init_bun_start_flags = __esm(() => {
   BUN_START_FLAGS = sep3 === "\\" ? ["--no-env-file", "--config=C:/Windows/NUL", "--tsconfig-override=C:/Windows/NUL"] : ["--no-env-file", "--config=/dev/null", "--tsconfig-override=/dev/null"];
 });
@@ -17113,7 +17670,7 @@ var init_hardened_git = __esm(() => {
 // src/core/persistence/root-registry.ts
 import { createHash as createHash6, randomUUID } from "node:crypto";
 import { chmodSync as chmodSync4, closeSync, constants as constants2, existsSync as existsSync11, fstatSync, fsyncSync, lstatSync as lstatSync3, mkdirSync as mkdirSync4, openSync, readdirSync, readFileSync as readFileSync10, readSync, realpathSync as realpathSync4, renameSync as renameSync2, statSync as statSync3, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
-import { basename as basename4, dirname as dirname6, isAbsolute as isAbsolute6, join as join12, posix as posix2, relative as relative3, resolve as resolve4, sep as sep4 } from "node:path";
+import { basename as basename5, dirname as dirname7, isAbsolute as isAbsolute6, join as join12, posix as posix2, relative as relative3, resolve as resolve4, sep as sep4 } from "node:path";
 function registryDirectory() {
   return join12(configDir(), "persistence", "managed-roots");
 }
@@ -17132,7 +17689,7 @@ function enclosingGitMetadata(root) {
     const metadata = gitMetadataDirectory(current);
     if (metadata)
       return metadata;
-    const parent = dirname6(current);
+    const parent = dirname7(current);
     if (parent === current)
       return null;
     current = parent;
@@ -17142,7 +17699,7 @@ function checkoutGitMetadata(root) {
   const own = gitMetadataDirectory(root);
   if (own && isGitDirectory(own))
     return own;
-  const enclosing = enclosingGitMetadata(dirname6(root));
+  const enclosing = enclosingGitMetadata(dirname7(root));
   if (!enclosing)
     return null;
   try {
@@ -17202,7 +17759,7 @@ function managedRootMarkerFor(path) {
 function* coveringRootMarkers(path) {
   let current = canonicalFilesystemPath(path);
   for (;; ) {
-    const reservation = join12(dirname6(current), `.gbrain-owner-${createHash6("sha256").update(current).digest("hex")}.json`);
+    const reservation = join12(dirname7(current), `.gbrain-owner-${createHash6("sha256").update(current).digest("hex")}.json`);
     if (markerExists(reservation))
       yield { root: current, marker: reservation, kind: "reservation" };
     if (existsSync11(current) && statSync3(current).isDirectory()) {
@@ -17215,7 +17772,7 @@ function* coveringRootMarkers(path) {
       if (metadata && markerExists(join12(metadata, "gbrain-managed.json")))
         yield { root: current, marker: join12(metadata, "gbrain-managed.json"), kind: "managed" };
     }
-    const parent = dirname6(current);
+    const parent = dirname7(current);
     if (parent === current)
       return;
     current = parent;
@@ -17258,10 +17815,10 @@ function resolveFilesystemPath(path, realpath) {
     } catch (error) {
       if (error.code !== "ENOENT")
         throw error;
-      const parent = dirname6(current);
+      const parent = dirname7(current);
       if (parent === current)
         throw error;
-      missing.push(basename4(current));
+      missing.push(basename5(current));
       current = parent;
     }
   }
@@ -17727,7 +18284,7 @@ __export(exports_source_resolver, {
   sourceGuardBlocksWrite: () => sourceGuardBlocksWrite
 });
 import { existsSync as existsSync12, readFileSync as readFileSync11, lstatSync as lstatSync4 } from "fs";
-import { join as join13, dirname as dirname7, isAbsolute as isAbsolute8, resolve as resolve6, sep as sep6 } from "path";
+import { join as join13, dirname as dirname8, isAbsolute as isAbsolute8, resolve as resolve6, sep as sep6 } from "path";
 function ambientSourceEnv(opts) {
   return Object.hasOwn(opts, "env") ? opts.env : process.env.GBRAIN_SOURCE;
 }
@@ -17749,7 +18306,7 @@ function readDotfileWalk(startDir) {
           return content;
       } catch {}
     }
-    const parent = dirname7(dir);
+    const parent = dirname8(dir);
     if (parent === dir)
       break;
     dir = parent;
@@ -18244,7 +18801,7 @@ function hasGitAncestor(startDir) {
   for (;; ) {
     if (existsSync12(join13(cur, ".git")))
       return true;
-    const parent = dirname7(cur);
+    const parent = dirname8(cur);
     if (parent === cur)
       return false;
     cur = parent;
@@ -21574,8 +22131,8 @@ async function listHeldFenceCells(raw, keys) {
     return [];
   const pre = renderFragment(sqlFragment`SELECT DISTINCT k.source_id, k.slug, k.row_num, k.claim, k.partial
       FROM unnest(${keys.map((k) => k.sourceId)}::text[], ${keys.map((k) => k.slug)}::text[], ${keys.map((k) => k.rowNum)}::int[], ${keys.map((k) => k.claim)}::text[], ${keys.map((k) => k.partial ? "t" : "f")}::text[]) AS k(source_id, slug, row_num, claim, partial)
-      WHERE EXISTS (SELECT 1 FROM facts hn WHERE hn.source_id = k.source_id AND hn.source_markdown_slug = k.slug AND hn.expired_at IS NULL AND hn.visibility <> 'world'
-        AND (hn.row_num = k.row_num OR (CASE WHEN k.partial = 't' THEN strpos(hn.fact, k.claim) > 0 ELSE hn.fact = k.claim END)))`);
+      WHERE EXISTS (SELECT 1 FROM facts hn WHERE hn.source_id = k.source_id AND hn.source_markdown_slug = k.slug AND hn.visibility <> 'world'
+        AND CASE WHEN hn.expired_at IS NULL THEN hn.row_num = k.row_num OR ${trustedSql(CELL_STATES_SQL("hn", "k"))} ELSE ${trustedSql(endedWithoutInputSql("hn", CELL_STATES_SQL("hn", "k")))} END)`);
   const cands = await raw(pre.text, pre.params);
   if (!cands.length)
     return [];
@@ -21584,10 +22141,11 @@ async function listHeldFenceCells(raw, keys) {
         FROM unnest(${cands.map((k) => k.source_id)}::text[], ${cands.map((k) => k.slug)}::text[], ${cands.map((k) => Number(k.row_num))}::int[], ${cands.map((k) => k.claim)}::text[], ${cands.map((k) => k.partial)}::text[]) AS k(source_id, slug, row_num, claim, partial)
       ),
       narrower_facts AS MATERIALIZED (
-        SELECT f.source_id, f.source_markdown_slug AS slug, f.row_num, f.fact
+        SELECT f.source_id, f.source_markdown_slug AS slug, CASE WHEN f.expired_at IS NULL THEN f.row_num END AS row_num, f.fact
         FROM facts f
         WHERE (f.source_id, f.source_markdown_slug) IN (SELECT DISTINCT source_id, slug FROM cands)
-          AND f.expired_at IS NULL AND ${trustedSql(heldNarrowerAdmitExclusionSql("f"))}
+          AND (f.expired_at IS NULL OR ${trustedSql(endedWithoutInputSql("f", `EXISTS (SELECT 1 FROM cands c WHERE c.source_id = f.source_id AND c.slug = f.source_markdown_slug AND ${CELL_STATES_SQL("f", "c")})`))})
+          AND ${trustedSql(heldNarrowerAdmitExclusionSql("f"))}
       )
       SELECT c.source_id, c.slug, c.row_num, c.claim, c.partial,
         EXISTS (SELECT 1 FROM narrower_facts nf WHERE nf.source_id = c.source_id AND nf.slug = c.slug AND nf.row_num = c.row_num) AS by_row,
@@ -21624,8 +22182,9 @@ async function listHeldFenceCells(raw, keys) {
 async function readFenceOverlayRows(raw, page, incoming, opts) {
   if (!incoming.length)
     return [];
-  const narrowerFacts = trustedSql(opts.hideHeld ? `, n AS MATERIALIZED (SELECT hn.row_num, hn.fact FROM facts hn, v WHERE hn.source_id = v.source_id AND hn.source_markdown_slug = v.slug
-      AND hn.expired_at IS NULL AND hn.visibility <> 'world')` : "");
+  const narrowerFacts = opts.hideHeld ? sqlFragment`, claims AS MATERIALIZED (SELECT DISTINCT claim FROM unnest(${incoming.map((row) => row.claim)}::text[]) AS w(claim)),
+    n AS MATERIALIZED (SELECT CASE WHEN hn.expired_at IS NULL THEN hn.row_num END AS row_num, hn.fact FROM facts hn, v WHERE hn.source_id = v.source_id AND hn.source_markdown_slug = v.slug
+      AND (hn.expired_at IS NULL OR ${trustedSql(endedWithoutInputSql("hn", "hn.fact IN (SELECT c.claim FROM claims c)"))}) AND hn.visibility <> 'world')` : trustedSql("");
   const narrowerCand = trustedSql(opts.hideHeld ? "(i.row_num IN (SELECT n.row_num FROM n WHERE n.row_num IS NOT NULL) OR i.claim IN (SELECT n.fact FROM n)) IS TRUE" : "false");
   const flagged = trustedSql(activationSuppressedSql("facts", "f"));
   const { text, params } = renderFragment(sqlFragment`WITH v AS MATERIALIZED (SELECT ${page.sourceId}::text AS source_id, ${page.slug}::text AS slug)${narrowerFacts}
@@ -21649,10 +22208,11 @@ async function readFenceOverlayRows(raw, page, incoming, opts) {
   const narrowerByRow = new Set;
   const narrowerByClaim = new Set;
   if (candIdxs.length) {
-    const narrowed = renderFragment(sqlFragment`WITH narrower_facts AS MATERIALIZED (
-        SELECT f.row_num, f.fact FROM facts f
+    const narrowed = renderFragment(sqlFragment`WITH claims AS MATERIALIZED (SELECT DISTINCT claim FROM unnest(${candIdxs.map((idx) => incoming[idx].claim)}::text[]) AS w(claim)),
+      narrower_facts AS MATERIALIZED (
+        SELECT CASE WHEN f.expired_at IS NULL THEN f.row_num END AS row_num, f.fact FROM facts f
         WHERE f.source_id = ${page.sourceId}::text AND f.source_markdown_slug = ${page.slug}::text
-          AND f.expired_at IS NULL AND ${trustedSql(heldNarrowerAdmitExclusionSql("f"))}
+          AND (f.expired_at IS NULL OR ${trustedSql(endedWithoutInputSql("f", "f.fact IN (SELECT w.claim FROM claims w)"))}) AND ${trustedSql(heldNarrowerAdmitExclusionSql("f"))}
       )
       SELECT c.idx,
         EXISTS (SELECT 1 FROM narrower_facts nf WHERE nf.row_num = c.row_num) AS by_row,
@@ -21687,12 +22247,14 @@ async function readFenceOverlayRows(raw, page, incoming, opts) {
     narrower: narrowerByRow.has(idx) || narrowerByClaim.has(idx) && !worldClaims.has(incoming[idx].claim)
   }));
 }
+var CELL_STATES_SQL = (f, k) => `(CASE WHEN ${k}.partial = 't' THEN strpos(${f}.fact, ${k}.claim) > 0 ELSE ${f}.fact = ${k}.claim END)`;
 var init_cli_reads_ops = __esm(() => {
   init_exact_scan();
   init_private_visibility();
   init_sql();
   init_sql();
   init_fence_overlay();
+  init_private_fact_pages();
   init_safe_chunks();
   init_private_visibility();
   init_fragment();
@@ -24036,8 +24598,9 @@ function scanSensitive(text, config) {
     out.push({ family: `secret:${f.pattern}`, fingerprint: f.fingerprint });
     secretFingerprints.add(f.fingerprint);
   }
+  const logins = new Set(loginSpans(text).map((f) => f.start));
   for (const f of findPii(text)) {
-    if (f.family === "email")
+    if (f.family === "email" && !logins.has(f.start))
       continue;
     const value = text.slice(f.start, f.end);
     const tokenOnly = value.replace(/^[Bb]earer\s+/, "");
@@ -24056,10 +24619,12 @@ function scanSensitive(text, config) {
   }
   return out;
 }
-var SensitivityScanConfigError, PATH_SHAPE_RES;
+var SensitivityScanConfigError, PATH_SHAPE_RES, LOGIN_WORD, LOGIN_WORD_RE, PASSWORD_LINE_RE;
 var init_sensitivity_scan = __esm(() => {
   init_eval_capture_scrub();
   init_secret_scan();
+  init_secret_scan_labeled();
+  init_address_logins();
   init_harvest_lint();
   init_render();
   SensitivityScanConfigError = class SensitivityScanConfigError extends Error {
@@ -24072,6 +24637,9 @@ var init_sensitivity_scan = __esm(() => {
     /\/data\/\.openclaw\//g,
     /\/private\/[a-z0-9_-]+\/workspace\//g
   ];
+  LOGIN_WORD = `(?:${PASSWORD_WORD}|(?<![a-z])(?:pass|pw|sshpass|log[ -]?in|creds?|credentials?|secret|token|api[ _-]?key)(?![a-z]))`;
+  LOGIN_WORD_RE = new RegExp(LOGIN_WORD, "i");
+  PASSWORD_LINE_RE = new RegExp(`(?<!1)${PASSWORD_WORD}(?!\\s(?:resets|manager|policy|policies)(?![a-z]))|(?<![a-z])(?:pass|pw)["'\`*_]{0,4}\\s{0,4}(?:[:=：|]|-\\s)`, "i");
 });
 
 // src/core/core-memory.ts
@@ -24326,6 +24894,7 @@ async function applyCoreSensitivity(pages) {
   for (const page of pages) {
     const findings = scanSensitive(page.rendered, config);
     const found = new Set(findings.map((f) => f.fingerprint));
+    const ownMatch = (value) => scanSensitive(value, config).some((f) => f.family === "pattern-file" || f.family === "blocklist");
     const fingerprintIn = (text, f) => fingerprintValue(text.slice(f.start, f.end)).fingerprint;
     const redactable = new Set([
       ...findings.filter((f) => REDACT_IN_PLACE.has(f.family)).map((f) => f.fingerprint),
@@ -24341,7 +24910,7 @@ async function applyCoreSensitivity(pages) {
       continue;
     }
     let text = page.compiled_truth;
-    for (const f of findPii(text).filter((x) => x.family === "phone" || x.family === "email" && found.has(fingerprintIn(page.compiled_truth, x))).sort((a, b) => b.start - a.start)) {
+    for (const f of findPii(text).filter((x) => x.family === "phone" || x.family === "email" && (found.has(fingerprintIn(page.compiled_truth, x)) || ownMatch(page.compiled_truth.slice(x.start, x.end)))).sort((a, b) => b.start - a.start)) {
       text = `${text.slice(0, f.start)}[redacted ${f.family}]${text.slice(f.end)}`;
     }
     for (const re of PATH_SHAPE_RES)
@@ -24405,7 +24974,7 @@ var init_core_memory = __esm(() => {
     maxChars: "memory.core.max_chars",
     remoteEdit: "memory.core.remote_edit"
   };
-  REDACT_IN_PLACE = new Set(["pii:phone", "path"]);
+  REDACT_IN_PLACE = new Set(["pii:email", "pii:phone", "path"]);
 });
 
 // src/core/context/compiled-withdrawal-digest.ts
@@ -25390,7 +25959,7 @@ var init_claude_code_user_inputs = __esm(() => {
 });
 
 // src/core/bootstrap/host-specs.ts
-import { basename as basename5, dirname as dirname9, join as join19 } from "node:path";
+import { basename as basename6, dirname as dirname10, join as join19 } from "node:path";
 var CLAUDE_CODE_SPEC_ID = "claude-code-2026-08", CODEX_SPEC_ID = "codex-2026-08", OPENCODE_SPEC_ID = "opencode-2026-08", TARGETS, CLAUDE_SETTINGS_FILE_RELPATH, CLAUDE_COMMITTED_SETTINGS_FILE_RELPATH, GBRAIN_HARNESS_MARKER_VALUE = "bootstrap-harness-v1", CODEX_TOML_BLOCK_BEGIN, CODEX_TOML_BLOCK_END;
 var init_host_specs = __esm(() => {
   TARGETS = {
@@ -26445,7 +27014,7 @@ __export(exports_corpus_segments, {
 });
 import { createHash as createHash18 } from "node:crypto";
 import { closeSync as closeSync3, existsSync as existsSync16, mkdirSync as mkdirSync10, openSync as openSync3, readdirSync as readdirSync4, readFileSync as readFileSync18, readSync as readSync3, rmSync as rmSync5, statSync as statSync7 } from "node:fs";
-import { basename as basename6, join as join20 } from "node:path";
+import { basename as basename7, join as join20 } from "node:path";
 function safeIdComponent(id) {
   const s = String(id).replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 120);
   return s && !/^\.+$/.test(s) ? s : "unknown";
@@ -26694,7 +27263,7 @@ function corpusFileSessionId(name) {
   return parseSegmentFileName(name)?.sessionId ?? parseWbFileName(name)?.sessionId ?? parseSessionCorpusFileName(name)?.sessionId ?? name.replace(/\.txt$/, "");
 }
 function corpusTextForExtraction(path, text, opts) {
-  const isWb = Boolean(parseWbFileName(basename6(path)));
+  const isWb = Boolean(parseWbFileName(basename7(path)));
   const pasteStripped = isWb ? stripPastedContent(text).text : stripPastedContentFromCorpus(text);
   if (opts?.scrubberMode !== "on")
     return pasteStripped;
@@ -27343,7 +27912,7 @@ var init_corpus_source = __esm(() => {
 import { createHash as createHash19 } from "node:crypto";
 import { readFileSync as readFileSync20, realpathSync as realpathSync7 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { basename as basename7, dirname as dirname10, join as join22, resolve as resolve9 } from "node:path";
+import { basename as basename8, dirname as dirname11, join as join22, resolve as resolve9 } from "node:path";
 function seatReasonHint(reason) {
   return reason !== undefined && Object.hasOwn(SEAT_REASON_HINTS, reason) ? SEAT_REASON_HINTS[reason] : undefined;
 }
@@ -27354,11 +27923,11 @@ function normalizeSeatLabel(raw) {
   return SEAT_LABEL_RE.test(label) ? label : null;
 }
 function parentOfNearestAncestor(path, name) {
-  let dir = dirname10(resolve9(path));
+  let dir = dirname11(resolve9(path));
   for (;; ) {
-    if (basename7(dir) === name)
-      return dirname10(dir);
-    const up = dirname10(dir);
+    if (basename8(dir) === name)
+      return dirname11(dir);
+    const up = dirname11(dir);
     if (up === dir)
       return null;
     dir = up;
@@ -27882,7 +28451,7 @@ __export(exports_session_speaker, {
   speakerOf: () => speakerOf
 });
 import { closeSync as closeSync5, constants as constants5, existsSync as existsSync19, fstatSync as fstatSync2, openSync as openSync5, readdirSync as readdirSync6, readFileSync as readFileSync22, readSync as readSync5 } from "node:fs";
-import { basename as basename8, dirname as dirname11, join as join24 } from "node:path";
+import { basename as basename9, dirname as dirname12, join as join24 } from "node:path";
 function readSpeakerSidecar(dir, sessionId) {
   try {
     const parsed = JSON.parse(readFileSync22(join24(dir, speakerFileName(sessionId)), "utf8"));
@@ -27902,7 +28471,7 @@ function writeSpeakerSidecar(dir, sessionId, speaker, harness) {
 `);
 }
 function corpusFileSpeaker(full) {
-  const sidecar = readSpeakerSidecar(dirname11(full), corpusFileSessionId(basename8(full)));
+  const sidecar = readSpeakerSidecar(dirname12(full), corpusFileSessionId(basename9(full)));
   return sidecar ? { principal: sidecar.principal } : undefined;
 }
 function speakerOf(full) {
@@ -28519,7 +29088,7 @@ __export(exports_capture_consent, {
 import { createHash as createHash22 } from "node:crypto";
 import { readFileSync as readFileSync23, realpathSync as realpathSync8 } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { basename as basename9 } from "node:path";
+import { basename as basename10 } from "node:path";
 function brainIdentity() {
   const dir = configDir();
   let resolved = dir;
@@ -28559,7 +29128,7 @@ function recordCaptureIfOff(cfg, file, text, source) {
   const path = captureOffRecordPath(file, brain);
   const prior = offTurns(file, brain);
   if (prior === "unreadable")
-    throw new Error(`capture-off record for ${basename9(file)} is unreadable; nothing was banked`);
+    throw new Error(`capture-off record for ${basename10(file)} is unreadable; nothing was banked`);
   const turns = new Set(prior);
   for (const t of parseCorpusTurns(text))
     turns.add(t.sha256);
@@ -28580,7 +29149,7 @@ async function resolveCaptureGate(engine) {
 async function applyCaptureGate(full, decision) {
   if (decision.action === "hold")
     return decision;
-  const name = basename9(full);
+  const name = basename10(full);
   await Promise.resolve().then(() => init_unused_dynamic_stub());
   if (decision.action === "retire") {
     if (parseWbFileName(name)) {
@@ -29050,7 +29619,7 @@ function excerptPassages(messages, slug) {
     if (!hasLibraryQuoteFence(textOf(m)))
       continue;
     for (const s of strings2(m)) {
-      for (const text of [s, unescaped(s)]) {
+      for (const text of [s, unescaped2(s)]) {
         for (const [, , body] of text.matchAll(quote)) {
           const words = wordsOf(body);
           for (let i = 0;i + COPIED_WORDS <= words.length; i++)
@@ -29061,13 +29630,13 @@ function excerptPassages(messages, slug) {
   }
   return passages;
 }
-var unescaped = (s) => s.replace(/\\(["\\/nrt])/g, (_, c) => ({ n: `
+var unescaped2 = (s) => s.replace(/\\(["\\/nrt])/g, (_, c) => ({ n: `
 `, r: "\r", t: "\t" })[c] ?? c);
 function repeatsPassage(v, passages) {
   if (passages.size === 0)
     return false;
   return strings2(v).some((s) => {
-    const words = wordsOf(unescaped(s));
+    const words = wordsOf(unescaped2(s));
     return words.some((_, i) => passages.has(words.slice(i, i + COPIED_WORDS).join(" ")));
   });
 }
@@ -34619,7 +35188,7 @@ async function assembleTurn(input) {
   return buildLegacy(0);
 }
 // src/core/continuity/turn1-reader.ts
-import { dirname as dirname8, join as join18, resolve as resolve8 } from "node:path";
+import { dirname as dirname9, join as join18, resolve as resolve8 } from "node:path";
 var CONTINUITY_TURN1_LEAF_SCHEMA = "gbrain.continuity.turn1.v1";
 var DOTFILE_SOURCE_ID_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 function resolveDotfileSourceIdFromFs(startDir, io) {
@@ -34637,7 +35206,7 @@ function resolveDotfileSourceIdFromFs(startDir, io) {
           return line;
       }
     } catch {}
-    const parent = dirname8(dir);
+    const parent = dirname9(dir);
     if (parent === dir)
       break;
     dir = parent;

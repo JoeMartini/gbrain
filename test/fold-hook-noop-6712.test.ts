@@ -33,6 +33,11 @@
  * canonical timeline insert); same statements, same order, re-captured with CAPTURE_FOLD_NOOP=1.
  * The fence guard's locked fact read (trust/fence-guard.ts) also keeps a row a guess may not end (guessKeepsFactSql). Both entries were
  * re-captured with CAPTURE_FOLD_NOOP=1 and differ only in that statement; same position, same order.
+ * The page's facts are read locked and in id order, and the fence guard's locked read also keeps a private row that came from a page no longer
+ * there (factInputGoneSql). Both entries were re-captured with CAPTURE_FOLD_NOOP=1 and differ only in those two statements; same positions, same order.
+ * #7671 (a copied or restored folder): the worktree binding read also returns who took the folder last, and the pass's page read and its
+ * confirm read also look at the record of a deleted page an older folder brought back. Both entries were re-captured with
+ * CAPTURE_FOLD_NOOP=1 and differ only in those three statements; same positions, same order.
  * CAPTURE_FOLD_NOOP=1 rewrites the fixture for the engine under test (only ever from the pre-hook commit).
  */
 import { describe, expect, test } from 'bun:test';
