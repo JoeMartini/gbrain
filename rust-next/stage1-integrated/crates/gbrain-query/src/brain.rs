@@ -2,11 +2,12 @@
 //! embeddings live only in the index, and a crash can lose those of the last saves. Search then says that it isn't complete.
 
 use crate::lookup::{Lookup, never_embedded};
+use crate::recall::Facts;
 use crate::records::{Now, Records, put_back};
 use crate::{Search, TITLE};
 use gbrain_records::LOGS;
 use gbrain_records::access::Caller;
-use gbrain_records::beside::NAME as NOT_IN_GIT;
+use gbrain_records::beside::{NAME as NOT_IN_GIT, RESTORED_AS};
 use gbrain_records::rows::{Change, Chunk, Page};
 use gbrain_records::store::{Error, Result};
 use gbrain_save::commands::{Key, answer};
@@ -16,7 +17,7 @@ use gbrain_sources::Place;
 use gbrain_steps::name_key;
 use serde_json::{Value, json};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -87,11 +88,12 @@ pub struct Brain {
     pub records: Records,
     pub indexes: Indexes,
     pub(crate) lookup: Lookup,
+    pub(crate) facts: Facts,
     columns: Columns,
     pub(crate) saving: Mutex<()>,
     pub(crate) embedding: Mutex<()>,
     /// It's a copy of another brain.
-    is_copy: bool,
+    pub(crate) is_copy: bool,
     /// Saves since the last flush.
     pub unflushed: AtomicU64,
 }
@@ -102,8 +104,17 @@ pub fn indexed<'a>(title: &str, chunks: impl IntoIterator<Item = &'a str>) -> Ve
     with_title.chain([(TITLE, title.to_owned())]).collect()
 }
 
+/// Writes one of the brain's own lists, whole or not at all.
+pub(crate) fn keep(dir: &Path, name: &str, what: &[u8]) -> std::io::Result<()> {
+    let part = dir.join(format!("{name}.new"));
+    std::fs::write(&part, what)?;
+    std::fs::File::open(&part)?.sync_all()?;
+    std::fs::rename(&part, dir.join(name))?;
+    std::fs::File::open(dir)?.sync_all()
+}
+
 /// One of the brain's own lists.
-fn listed<T: serde::de::DeserializeOwned>(name: &str, kept: &[u8]) -> Result<T> {
+pub(crate) fn listed<T: serde::de::DeserializeOwned>(name: &str, kept: &[u8]) -> Result<T> {
     serde_json::from_slice(kept).map_err(|e| {
         Error::Refused(format!("list_unreadable: {name} in the brain's folder is damaged, or a newer version of GBrain wrote it: {e}. Nothing was changed"))
     })
@@ -142,17 +153,12 @@ impl Brain {
             ));
         }
         // What is undone below is only what is written here.
-        if let Some(name) = [SOURCES, NOT_IN_GIT, LOGS[0], LOGS[1]].iter().find(|f| backup.is_some() && dir.join(f).exists()) {
+        if let Some(name) = [SOURCES, NOT_IN_GIT, RESTORED_AS, LOGS[0], LOGS[1]].iter().find(|f| backup.is_some() && dir.join(f).exists()) {
             return Err(Error::Refused(format!("a_brain_is_there: {name} is in this folder. Restore into an empty one")));
         }
         std::fs::create_dir_all(dir)?;
         std::fs::set_permissions(dir, Permissions::from_mode(0o700))?;
-        let keep = |name: &str, what: Vec<u8>| {
-            let part = dir.join(format!("{name}.new"));
-            std::fs::write(&part, what)?;
-            std::fs::File::open(&part)?.sync_all()?;
-            std::fs::rename(&part, dir.join(name))
-        };
+        let keep = |name: &str, what: Vec<u8>| keep(dir, name, &what);
         if let Some(places) = places {
             keep(SOURCES, serde_json::to_vec_pretty(places)?)?;
         }
@@ -166,7 +172,7 @@ impl Brain {
         Self::open(dir).inspect_err(|_| {
             // Nothing is made yet if a repository isn't as the list says.
             if !dir.join(RECORDS).exists() {
-                let restored = backup.map_or(&[][..], |_| &[NOT_IN_GIT, LOGS[0], LOGS[1]]);
+                let restored = backup.map_or(&[][..], |_| &[NOT_IN_GIT, RESTORED_AS, LOGS[0], LOGS[1]]);
                 for f in [COLUMNS, SOURCES].iter().chain(restored) {
                     let _ = std::fs::remove_file(dir.join(f));
                 }
@@ -215,6 +221,7 @@ impl Brain {
             records,
             indexes,
             lookup: Lookup::default(),
+            facts: Facts::default(),
             columns,
             saving: Mutex::default(),
             embedding: Mutex::default(),
@@ -235,6 +242,7 @@ impl Brain {
             gone |= column.pages();
             from_before.extend(column.has_old().then_some(name));
         }
+        now.each_fact(|id, fact| self.facts.put(id, fact))?;
         let mut behind = Vec::new();
         now.each_page(|page, row| {
             // Nothing brings it back, and its words came from a page that was purged.
@@ -288,6 +296,7 @@ impl Brain {
         self.index()
     }
     fn index(&self) -> Result<()> {
+        self.index_facts()?;
         let list = || self.records.store().changed.lock().unwrap_or_else(PoisonError::into_inner);
         let changed = std::mem::take(&mut *list());
         if changed.is_empty() {
@@ -308,6 +317,25 @@ impl Brain {
             Ok(self.indexes.purge(&gone)?)
         };
         // Again the next time.
+        done().inspect_err(|_| *list() |= &changed)
+    }
+
+    fn index_facts(&self) -> Result<()> {
+        let list = || self.records.store().changed_facts.lock().unwrap_or_else(PoisonError::into_inner);
+        let changed = std::mem::take(&mut *list());
+        if changed.is_empty() {
+            return Ok(());
+        }
+        let done = || {
+            let now = self.records.now()?;
+            for id in &changed {
+                match now.fact(id.into())? {
+                    Some(fact) => self.facts.put(id, &fact),
+                    None => self.facts.forget(id),
+                }
+            }
+            Ok(())
+        };
         done().inspect_err(|_| *list() |= &changed)
     }
 
@@ -524,6 +552,22 @@ impl Brain {
         Caller { sources: Some(sources), ..Caller::default() }
     }
 
+    /// Refuses a limit to a source that isn't there, in the same words as one to a source that he may not read.
+    pub fn check_only(&self, caller: &Caller, only: &BTreeSet<String>) -> Result<()> {
+        let access = self.records.store().newest().access.clone();
+        // Somebody who isn't in the brain hears that instead.
+        let Some(rights) = access.rights(caller) else { return Ok(()) };
+        let mut there = self.lookup.sources();
+        there.extend(access.sources.iter().map(|s| s.id.clone()));
+        if let Records::Followed(brain) = &self.records {
+            there.extend(brain.sources());
+        }
+        match only.iter().find(|s| !there.contains(*s) || access.is_archived(s) || !access.reads(&rights, s)) {
+            None => Ok(()),
+            Some(source) => Err(Error::Refused(format!("unknown_source: There is no source {source} that you can read."))),
+        }
+    }
+
     /// Answers a command with which somebody reads or saves a page or a fact. What it has saved is found from then on.
     pub fn command(&self, caller: Caller, key: Key, name: &str, params: &Value) -> Result<Value> {
         let Records::Followed(brain) = &self.records else {
@@ -536,13 +580,6 @@ impl Brain {
             }
             return Err(Error::Refused("no_sources: this brain has no repositories, so its pages can't be read or saved by name".into()));
         };
-        if self.is_copy && name == "move_page" {
-            return Ok(json!({ "refused": {
-                "code": "engine_capability_missing",
-                "message": "In a copy of another brain, pages can't move to another source yet. Nothing was moved.",
-                "suggestion": "Move them in the brain that this is a copy of, then make a new copy.",
-            } }));
-        }
         let named = |name: &str, caller: &Caller| {
             let readable = brain.engine().store.newest().readable(caller);
             self.lookup.named(&name_key(name), &readable).iter().map(u64::from).collect()

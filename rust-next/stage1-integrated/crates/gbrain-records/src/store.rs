@@ -6,7 +6,7 @@ use crate::files::Pages;
 use crate::follow::{Commit, File as InGit, Followed};
 use crate::log;
 use crate::rows::{
-    Body, Change, Chunk, Link, Loading, Member, OtherNames, Page, Row, Settings, Source,
+    Body, Change, Chunk, Fact, Link, Loading, Member, OtherNames, Page, Row, Settings, Source,
     TimelineEntry,
 };
 use crate::saved::{self, Saved, State};
@@ -61,11 +61,18 @@ pub(crate) const WITHDRAWN_IN_FILE: u8 = 14;
 pub(crate) const KEPT_PRIVATE: u8 = 15;
 /// A page that has other names.
 pub(crate) const HAS_NAMES: u8 = 16;
+/// In a copy: a page or fact that isn't as it was copied any more, or isn't there, and how new that is.
+pub(crate) const TOUCHED: u8 = 17;
+
+/// Counter: the highest number that a page or fact of a copy came with.
+pub(crate) const COPIED_TO: &str = "copied_to";
 
 /// The store itself, as the owner of rows. Pages and facts are numbered from 1.
 pub(crate) const STORE: u64 = 0;
 /// Goes up with every change that an older program mustn't meet: here, in the log, in `not-in-git` or in the indexes. It's looked at first.
-pub(crate) const FORMAT: u64 = 10;
+pub(crate) const FORMAT: u64 = 12;
+/// Since this one a brain only got more: 11 is `created_at` and `updated_at` of pages, 12 what changed in a copy. It's opened, and what it hasn't is empty.
+const OLDEST: u64 = 10;
 
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug)]
@@ -385,6 +392,14 @@ impl<T: Tables> Reader<T> {
         })?;
         Ok(out)
     }
+    /// The numbers of what is noted to have changed in a copy, after this one.
+    pub(crate) fn touched_after(&self, number: u64, most: usize) -> Result<Vec<u64>> {
+        let from = key(TOUCHED, &[&(number + 1).to_be_bytes()]);
+        let all = self.t.lookup().range(&from[..]..&[TOUCHED + 1][..])?;
+        all.take(most)
+            .map(|item| Ok(self::number(&item?.0.value()[1..])))
+            .collect()
+    }
     /// What was answered to this request. `Null` if it was made too long ago to know.
     pub fn answer_to(&self, request: &str) -> Result<Option<serde_json::Value>> {
         let Some((_, at)) = self.request_at(request)? else {
@@ -679,6 +694,8 @@ pub struct Store {
     newest: RwLock<Newest>,
     /// Pages whose text, names or fields have changed since the search indexes last took them.
     pub changed: Mutex<RoaringBitmap>,
+    /// The same for facts. A number in it can also be a page's.
+    pub changed_facts: Mutex<RoaringBitmap>,
     /// The same access as in `newest`, and its version. A read that holds `newest` can ask for it without waiting for a save.
     access: Mutex<(u64, Arc<Access>)>,
     pub(crate) writer: Mutex<()>,
@@ -786,6 +803,9 @@ pub struct Writer<'t> {
     pub(crate) access: Arc<Access>,
     pub(crate) access_changed: bool,
     pub(crate) changed: RoaringBitmap,
+    changed_facts: RoaringBitmap,
+    /// Pages and facts of which a row was written or dropped, whichever it was.
+    touched: RoaringBitmap,
     pub(crate) moved: Vec<Moved>,
     /// Something has been written since this was last set to false.
     pub(crate) wrote: bool,
@@ -820,13 +840,37 @@ impl Writer<'_> {
     pub(crate) fn put<R: Row>(&mut self, owner: u64, id: u64, row: &R) -> Result<()> {
         let (at, row) = (row_key(R::KIND, owner, id), pack(row)?);
         self.wrote = true;
+        self.touches::<R>(owner);
         self.r.t.rows.insert(&at[..], &row[..])?;
+        Ok(())
+    }
+    fn touches<R: Row>(&mut self, owner: u64) {
+        if owner != STORE {
+            self.touched.insert(small(owner));
+        }
+        if R::KIND == Fact::KIND {
+            self.changed_facts.insert(small(owner));
+        }
+    }
+    pub(crate) fn forget_touched(&mut self) {
+        self.touched.clear();
+    }
+    /// Whoever brings a copy back asks what is different by now. A row that is only missing tells nobody whether it was deleted or lost.
+    fn note_touched(&mut self) -> Result<()> {
+        if self.touched.is_empty() || self.counter(COPIED_TO)? == 0 {
+            return Ok(());
+        }
+        let now = self.next("touched")?;
+        for id in std::mem::take(&mut self.touched) {
+            self.note(&key(TOUCHED, &[&u64::from(id).to_be_bytes()]), now)?;
+        }
         Ok(())
     }
     /// Whether it was there.
     pub(crate) fn drop_row<R: Row>(&mut self, owner: u64, id: u64) -> Result<bool> {
         let at = row_key(R::KIND, owner, id);
         self.wrote = true;
+        self.touches::<R>(owner);
         let was_there = self.r.t.rows.remove(&at[..])?.is_some();
         Ok(was_there)
     }
@@ -838,6 +882,7 @@ impl Writer<'_> {
             rows.retain_in(&from[..]..&after(&from)[..], |_, _| false)?;
         }
         self.wrote = true;
+        self.touches::<Fact>(owner);
         Ok(())
     }
     pub(crate) fn note(&mut self, at: &[u8], value: u64) -> Result<()> {
@@ -1022,9 +1067,9 @@ impl Store {
                 "brain_newer: a newer version of GBrain wrote this brain (format {format}, and this one reads {FORMAT}). Nothing was changed. Open it with that version or a later one"
             ));
         }
-        if format != FORMAT {
+        if format < OLDEST {
             return refuse(format!(
-                "other_format: this brain's file has format {format}, and this version reads {FORMAT}"
+                "other_format: this brain's file has format {format}, and this version reads {OLDEST} to {FORMAT}. Nothing was changed. Open it with the version that wrote it"
             ));
         }
         let identity = tx.open_table(IDENTITY)?;
@@ -1044,6 +1089,12 @@ impl Store {
         let version = counters.get("access")?.map_or(0, |v| v.value());
         let newest = load(&reader)?;
         drop((identity, counters, reader, tx));
+        if format < FORMAT {
+            // An older version would leave out what it doesn't know when it saves.
+            let tx = db.begin_write()?;
+            tx.open_table(COUNTERS)?.insert("format", FORMAT)?;
+            tx.commit()?;
+        }
         Ok(Self {
             db,
             file: file.0,
@@ -1056,6 +1107,7 @@ impl Store {
             access: Mutex::new((version, newest.access.clone())),
             newest: RwLock::new(newest),
             changed: Mutex::default(),
+            changed_facts: Mutex::default(),
             writer: Mutex::default(),
             _only: only,
         })
@@ -1142,6 +1194,8 @@ impl Store {
             access: self.access.lock().unwrap().1.clone(),
             access_changed: false,
             changed: RoaringBitmap::new(),
+            changed_facts: RoaringBitmap::new(),
+            touched: RoaringBitmap::new(),
             moved: Vec::new(),
             wrote: false,
             saving: false,
@@ -1149,6 +1203,7 @@ impl Store {
             pages: self.pages.clone(),
         };
         let out = change(&mut w)?;
+        w.note_touched()?;
         let access = if w.access_changed {
             Some((w.next("access")?, w.access.clone()))
         } else {
@@ -1156,6 +1211,7 @@ impl Store {
         };
         let moved = std::mem::take(&mut w.moved);
         let changed = std::mem::take(&mut w.changed);
+        let changed_facts = std::mem::take(&mut w.changed_facts);
         drop(w);
         tx.commit()?;
         // The next writer waits for this, and this change isn't confirmed until it is done, so no confirmed change is missing from a search.
@@ -1164,6 +1220,9 @@ impl Store {
         }
         if !changed.is_empty() {
             *self.changed.lock().unwrap() |= changed;
+        }
+        if !changed_facts.is_empty() {
+            *self.changed_facts.lock().unwrap() |= changed_facts;
         }
         Ok(out)
     }
@@ -1256,7 +1315,7 @@ fn load(r: &Reader<ReadTables>) -> Result<Newest> {
     Ok(newest)
 }
 
-pub use crate::reads::{Part, Replaced, Way};
+pub use crate::reads::{Part, Remembered, Replaced, Way};
 
 #[cfg(test)]
 mod tests {
@@ -1279,6 +1338,35 @@ mod tests {
         let done = s.io.syncs.load(Relaxed);
         s.file.finish().unwrap();
         assert!(done > before && s.io.syncs.load(Relaxed) == done);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_brain_of_an_older_format_is_opened_and_then_closed_to_older_versions() {
+        let d = std::env::temp_dir().join(format!("format-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let with = |format: u64, d: &Path| {
+            let s = Store::open(d, 16 << 20).unwrap();
+            let tx = s.db.begin_write().unwrap();
+            tx.open_table(COUNTERS)
+                .unwrap()
+                .insert("format", format)
+                .unwrap();
+            tx.commit().unwrap();
+        };
+        for older in OLDEST..FORMAT {
+            with(older, &d);
+            let s = Store::open(&d, 16 << 20).unwrap();
+            let tx = s.db.begin_read().unwrap();
+            let counters = tx.open_table(COUNTERS).unwrap();
+            assert_eq!(counters.get("format").unwrap().unwrap().value(), FORMAT);
+        }
+        for (other, why) in [(FORMAT + 1, "brain_newer"), (OLDEST - 1, "other_format")] {
+            let d = d.join(other.to_string());
+            with(other, &d);
+            let said = Store::open(&d, 16 << 20).err().unwrap().to_string();
+            assert!(said.contains(why), "{said}");
+        }
         std::fs::remove_dir_all(d).unwrap();
     }
 }

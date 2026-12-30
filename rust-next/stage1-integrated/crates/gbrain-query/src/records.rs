@@ -3,7 +3,7 @@
 
 use gbrain_records::engine::{Engine, Options};
 use gbrain_records::rebuild::Rebuild;
-use gbrain_records::rows::{Body, Change, Chunk, Page};
+use gbrain_records::rows::{Body, Change, Chunk, Fact, Page, Unread, Version};
 use gbrain_records::store::{Error, Result, Snapshot, Store};
 use gbrain_sources::Place;
 use serde_json::Value;
@@ -95,6 +95,27 @@ impl Now<'_> {
 
     pub fn body(&self, page: u64) -> Result<Body> {
         Ok(self.0.unchecked().get(page, 0)?.unwrap_or_default())
+    }
+
+    pub fn fact(&self, fact: u64) -> Result<Option<Fact>> {
+        self.0.unchecked().get(fact, 0)
+    }
+
+    pub fn versions(&self, page: u32) -> Result<Vec<Version>> {
+        Ok(self.0.unchecked().children(page.into())?.into_iter().map(|v| v.1).collect())
+    }
+
+    /// Files of this source that should be pages and aren't, or not wholly.
+    pub fn unread(&self, source: &str) -> Result<Vec<Unread>> {
+        self.0.unchecked().unread(source)
+    }
+
+    /// Every fact, also those that no longer hold.
+    pub fn each_fact(&self, mut see: impl FnMut(u32, &Fact)) -> Result<()> {
+        self.0.unchecked().scan::<Fact>((0, 0), None, |fact, _, row| {
+            see(fact as u32, &row);
+            Ok(true)
+        })
     }
 
     /// Every page, the deleted ones too.
