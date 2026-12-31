@@ -122,7 +122,7 @@ var init_config_switches = __esm(() => {
     "rules.session_start": ON_OFF,
     "search.use_chunk_fts": ON_OFF,
     ...plain("backup.check_enabled", "migrate.graduation", "push.allow_unverified_remote"),
-    ...plain("access.requester_scope_enforce", "agent.use_gateway_loop", "auto_chronicle", "auto_link", "auto_timeline", "autopilot.fanout_clamp_to_concurrency", "autopilot.git_pull", "autopilot.incremental_extract_include_frontmatter", "content_sanity.disabled", "content_sanity.junk_patterns_enabled", "content_sanity.prose_check_enabled", "context.hot_memory.session_only", "context.private_notes", "context.proactive_brief", "cycle.consolidate.enabled", "cycle.conversation_facts_backfill.require_parseable_flag", "cycle.extract_atoms.connector_pages", "cycle.extract_atoms.write_through", "cycle.grade_takes.auto_resolve.enabled", "cycle.lint.enabled", "cycle.lint_fix", "cycle.synthesize_concepts.write_through", "doctor.background_refresh", "dream.attribution_checks", "dream.propose_takes.attribution_rules", "dream.quote_verify", "dream.synthesize.attribution_rules", "dream.synthesize.link_manifest", "dream.synthesize.quote_verify", "dream.synthesize.summary_file_write", "dream.write_deferral.enabled", "embed.restamp.enabled", "embedding_disabled", "entity.name_variants", "entity.names_references", "entity.row_page_status", "entity_identity.union", "episodes.personal_default.enabled", "episodes.personal_default.project", "eval.capture", "eval.scrub_pii", "extraction.date_grounding", "facts.attribution", "facts.entity_inference", "facts.extraction_junk_filter", "facts.unbacked_entity_keys", "feedback.enabled", "feedback.implicit", "feedback.influence", "feedback.learn", "feedback.rating_prompt", "fences.normalize", "fences.repair.enabled", "generations.synthesis.retire_previous", "google.gmail.redact_credentials", "import.require_configured_root", "learning.note.push", "ledger.owner_only", "libraries.default_search", "line_grammar.allow_undeclared_types", "line_grammar.effective_ranges", "line_grammar.enabled", "link_resolution.cross_source", "link_resolution.global_basename", "loops.updates_require_reciprocity", "maintenance.auto", "mcp.allow_session_widen", "mcp.remote_auto_links", "memory.core.enabled", "memory.pressure.enabled", "memory_moment.bounded_response", "memory_moment.pre_action_check", "memory_moment.rule_resolution", "memory_moment.select_or_silent", "mentions.auto_link", "mentions.multiword_aliases", "mentions.newer_on_cards", "mentions.sibling_merge", "persistence.drift_classifier_shadow", "persistence.fast_import_ahead", "persistence.preadmit_cache", "persistence.preparation_deadlines", "persistence.refresh_barrier", "persistence.single_consumer", "persistence.single_write_group", "persistence.three_way_head_fence", "persistence.uncommitted_precheck", "planner.auto_analyze", "put_page.similar_pages", "schema.type_warnings", "search.adaptive_return", "search.autocut", "search.cache.enabled", "search.collapse", "search.contextual_retrieval_disabled", "search.demote_generated", "search.entity_anchoring", "search.evidence_date_header", "search.evidence_tail_trim", "search.evidence_titles", "search.fact_source_pages", "search.graph_signals", "search.intentWeighting", "search.keywordOrFallback", "search.keyword_phrase", "search.mcp_keyword_only", "search.qualified_aliases", "search.query_facts_arm", "search.query_facts_block", "search.rank_priors", "search.relational_orient_onehop", "search.relational_planner", "search.relational_retrieval", "search.saved_facts_supersede", "search.supersession_promote", "search.temporal_fact_reserve", "search.title_qualified", "search.track_retrieval", "search.vector_halfvec_index", "search.vector_legacy_guard", "serve.cli_socket", "serve.vector_prewarm", "shared_skills.migration.enabled", "skillopt.capture_enabled", "skillopt.models_strict", "sources.refresh_publish_diverged", "storage.git_lfs", "sync.bulk", "sync.federated_v2", "sync.foreground_priority", "sync.git_first_commit_dates", "sync.include_working_tree", "sync.job_drain", "sync.level_reuse", "sync.on_commit", "sync.origin_twins.auto_resolve", "sync.slug_conflicts.auto_remove", "sync.waive_batch", "sync.write_through", "think.quote_verify", "think.trajectory_enabled", "transcripts.archive.enabled", "transcripts.codex.include_guardian", "visibility.honor_aliases", "wanted_pages.enabled", "wanted_pages.remote", "write_gate.orphan_sweep", "writer.lint_on_put_page")
+    ...plain("access.requester_scope_enforce", "agent.use_gateway_loop", "auto_chronicle", "auto_link", "auto_timeline", "autopilot.fanout_clamp_to_concurrency", "autopilot.git_pull", "autopilot.incremental_extract_include_frontmatter", "backup.daily", "content_sanity.disabled", "content_sanity.junk_patterns_enabled", "content_sanity.prose_check_enabled", "context.hot_memory.session_only", "context.private_notes", "context.proactive_brief", "cycle.consolidate.enabled", "cycle.conversation_facts_backfill.require_parseable_flag", "cycle.extract_atoms.connector_pages", "cycle.extract_atoms.write_through", "cycle.grade_takes.auto_resolve.enabled", "cycle.lint.enabled", "cycle.lint_fix", "cycle.synthesize_concepts.write_through", "doctor.background_refresh", "dream.attribution_checks", "dream.propose_takes.attribution_rules", "dream.quote_verify", "dream.synthesize.attribution_rules", "dream.synthesize.link_manifest", "dream.synthesize.quote_verify", "dream.synthesize.summary_file_write", "dream.write_deferral.enabled", "embed.restamp.enabled", "embedding_disabled", "entity.name_variants", "entity.names_references", "entity.row_page_status", "entity_identity.union", "episodes.personal_default.enabled", "episodes.personal_default.project", "eval.capture", "eval.scrub_pii", "extraction.date_grounding", "facts.attribution", "facts.entity_inference", "facts.extraction_junk_filter", "facts.unbacked_entity_keys", "feedback.enabled", "feedback.implicit", "feedback.influence", "feedback.learn", "feedback.rating_prompt", "fences.normalize", "fences.repair.enabled", "generations.synthesis.retire_previous", "google.gmail.redact_credentials", "import.require_configured_root", "learning.note.push", "ledger.owner_only", "libraries.default_search", "line_grammar.allow_undeclared_types", "line_grammar.effective_ranges", "line_grammar.enabled", "link_resolution.cross_source", "link_resolution.global_basename", "loops.updates_require_reciprocity", "maintenance.auto", "mcp.allow_session_widen", "mcp.remote_auto_links", "memory.core.enabled", "memory.pressure.enabled", "memory_moment.bounded_response", "memory_moment.pre_action_check", "memory_moment.rule_resolution", "memory_moment.select_or_silent", "mentions.auto_link", "mentions.multiword_aliases", "mentions.newer_on_cards", "mentions.sibling_merge", "persistence.drift_classifier_shadow", "persistence.fast_import_ahead", "persistence.preadmit_cache", "persistence.preparation_deadlines", "persistence.refresh_barrier", "persistence.single_consumer", "persistence.single_write_group", "persistence.three_way_head_fence", "persistence.uncommitted_precheck", "planner.auto_analyze", "put_page.similar_pages", "schema.type_warnings", "search.adaptive_return", "search.autocut", "search.cache.enabled", "search.collapse", "search.contextual_retrieval_disabled", "search.demote_generated", "search.entity_anchoring", "search.evidence_date_header", "search.evidence_tail_trim", "search.evidence_titles", "search.fact_source_pages", "search.graph_signals", "search.intentWeighting", "search.keywordOrFallback", "search.keyword_phrase", "search.mcp_keyword_only", "search.qualified_aliases", "search.query_facts_arm", "search.query_facts_block", "search.rank_priors", "search.relational_orient_onehop", "search.relational_planner", "search.relational_retrieval", "search.saved_facts_supersede", "search.supersession_promote", "search.temporal_fact_reserve", "search.title_qualified", "search.track_retrieval", "search.vector_halfvec_index", "search.vector_legacy_guard", "serve.cli_socket", "serve.vector_prewarm", "shared_skills.migration.enabled", "skillopt.capture_enabled", "skillopt.models_strict", "sources.refresh_publish_diverged", "storage.git_lfs", "sync.bulk", "sync.federated_v2", "sync.foreground_priority", "sync.git_first_commit_dates", "sync.include_working_tree", "sync.job_drain", "sync.level_reuse", "sync.on_commit", "sync.origin_twins.auto_resolve", "sync.slug_conflicts.auto_remove", "sync.waive_batch", "sync.write_through", "think.quote_verify", "think.trajectory_enabled", "transcripts.archive.enabled", "transcripts.codex.include_guardian", "visibility.honor_aliases", "wanted_pages.enabled", "wanted_pages.remote", "write_gate.orphan_sweep", "writer.lint_on_put_page")
   };
   SWITCH_FAMILIES = [
     [/^connectors\.[^.]+\.auto_sync$/, {}],
@@ -3116,6 +3116,8 @@ function requireLoader() {
   const CHOMPING_CLIP = 1;
   const CHOMPING_STRIP = 2;
   const CHOMPING_KEEP = 3;
+  const MAX_SEQ_KEY_ITEMS = 20;
+  const MAX_SEQ_KEY_LENGTH = 256;
   const PATTERN_NON_PRINTABLE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x84\x86-\x9F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/;
   const PATTERN_NON_ASCII_LINE_BREAKS = /[\x85\u2028\u2029]/;
   const PATTERN_FLOW_INDICATORS = /[,\[\]{}]/;
@@ -3423,22 +3425,49 @@ function requireLoader() {
       }
     }
   }
-  function storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, valueNode, startLine, startLineStart, startPos) {
-    if (Array.isArray(keyNode)) {
-      keyNode = Array.prototype.slice.call(keyNode);
-      for (let index = 0, quantity = keyNode.length;index < quantity; index += 1) {
-        if (Array.isArray(keyNode[index])) {
-          throwError(state, "nested arrays are not supported inside keys");
+  function normalizeKey(key) {
+    if (Array.isArray(key)) {
+      let result = "";
+      for (let index = 0;index < key.length; index++) {
+        if (index === MAX_SEQ_KEY_ITEMS || result.length === MAX_SEQ_KEY_LENGTH)
+          return result + "...";
+        let item = key[index];
+        if (Array.isArray(item))
+          return null;
+        if (index > 0)
+          result += ",";
+        const remaining = MAX_SEQ_KEY_LENGTH - result.length;
+        if (item === null || item === undefined) {
+          item = "";
+        } else if (typeof item === "object") {
+          const cls = _class(item);
+          if (cls === "[object Object]")
+            item = "[object Object]";
+          else if (cls === "[object Uint8Array]")
+            item = "[Binary]";
         }
-        if (typeof keyNode === "object" && _class(keyNode[index]) === "[object Object]") {
-          keyNode[index] = "[object Object]";
-        }
+        const part = String(item);
+        if (part.length > remaining)
+          return result + part.slice(0, remaining) + "...";
+        result += part;
       }
+      return result;
     }
-    if (typeof keyNode === "object" && _class(keyNode) === "[object Object]") {
-      keyNode = "[object Object]";
+    if (typeof key === "object" && key !== null) {
+      const cls = _class(key);
+      if (cls === "[object Object]")
+        return "[object Object]";
+      if (cls === "[object Uint8Array]")
+        return null;
     }
-    keyNode = String(keyNode);
+    return String(key);
+  }
+  function storeMappingPair(state, _result, overridableKeys, keyTag, keyNode, valueNode, startLine, startLineStart, startPos) {
+    const normalizedKey = normalizeKey(keyNode);
+    if (normalizedKey === null) {
+      throwError(state, Array.isArray(keyNode) ? "nested arrays are not supported inside keys" : "binary keys are not supported");
+    }
+    keyNode = normalizedKey;
     if (_result === null) {
       _result = {};
     }
@@ -5212,6 +5241,26 @@ var init_effective_date = __esm(() => {
   NAIVE_DATETIME = Symbol.for("gbrain.naive-datetime");
 });
 
+// src/core/exact-json.ts
+function readJson(text) {
+  if (!/\d{16}/.test(text))
+    return JSON.parse(text);
+  return JSON.parse(text, (_key, value, read) => {
+    const digits = read?.source;
+    return typeof value === "number" && digits !== undefined && /^-?\d{16,}$/.test(digits) && !isKept(digits) ? digits : value;
+  });
+}
+function valueOf(number) {
+  const [, minus, whole = "", part = "", power = "0"] = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(number) ?? [];
+  const digits = `${whole}${part}`.replace(/^0+/, "");
+  let end = digits.length;
+  while (digits[end - 1] === "0")
+    end--;
+  return end === 0 ? "0" : `${minus}${digits.slice(0, end)}e${Number(power) - part.length + digits.length - end}`;
+}
+var isKept = (number) => valueOf(number) === valueOf(String(Number(number)));
+var init_exact_json = () => {};
+
 // src/core/data-frontmatter.ts
 function loadBoundedYaml(text, opts = {}) {
   const value = load(text, opts);
@@ -5304,7 +5353,7 @@ function parseDataFrontmatter(input) {
   const { language, block } = fenced;
   let value;
   try {
-    value = block.trim() === "" ? {} : language === "json" ? JSON.parse(block) : loadBoundedYaml(block, { schema: FRONTMATTER_SCHEMA });
+    value = block.trim() === "" ? {} : language === "json" ? readJson(block) : loadBoundedYaml(block, { schema: FRONTMATTER_SCHEMA });
   } catch (error) {
     const line = error?.mark?.line;
     throw new Error(`Malformed ${language === "json" ? "JSON" : "YAML"} frontmatter${typeof line === "number" ? ` at line ${line + 2}` : ""}`);
@@ -5340,6 +5389,7 @@ var baseTimestamp, calendarTimestamp, baseInteger, safeInteger, FRONTMATTER_SCHE
 var init_data_frontmatter = __esm(() => {
   init_js_yaml();
   init_effective_date();
+  init_exact_json();
   baseTimestamp = DEFAULT_SCHEMA.compiledTypeMap.scalar["tag:yaml.org,2002:timestamp"];
   calendarTimestamp = new Type("tag:yaml.org,2002:timestamp", {
     kind: "scalar",
@@ -6310,6 +6360,42 @@ var init_owner_only = __esm(() => {
 // src/core/search/meeting-timeline-access.ts
 var init_meeting_timeline_access = () => {};
 
+// src/core/mentions/versions.ts
+var MARKING_MENTION_VERSION = 9;
+
+// src/core/closed-mark.ts
+function unreadClosedSql(r, privateSources) {
+  const beside = besideSql(r.context);
+  const tells = (row) => `(${r.named} OR ${overlapsSql(rowTextSql(row), beside)})`;
+  return `(${r.before ? "" : `${MARKED_SINCE_SQL} IS NOT NULL AND `}EXISTS (SELECT 1 FROM pages cp WHERE cp.id = ${r.page} AND ${r.unread("cp")}
+    AND (EXISTS (SELECT 1 FROM facts cf WHERE cf.source_id = cp.source_id AND cf.source_markdown_slug = cp.slug AND ${closedFactSql(privateSources)} AND ${tells("cf.fact")})
+      OR EXISTS (SELECT 1 FROM takes ct WHERE ct.page_id = cp.id AND ${CLOSED_TAKE_SQL} AND ${tells("ct.claim")})))${r.before ? ` OR ${r.before(privateSources)}` : ""})`;
+}
+var CLOSED_MARKS_SQL = "'private_fact', 'closed_text'", wantedMarkSql = (alias) => `substring(${alias}.context FROM '^\\[(private_fact|closed_text)\\] ')`, LINKS_MARKED_SINCE_KEY = "_internal.links_marked_since", LINKS_MARKED_SINCE_SQL, MARKED_SINCE_SQL, besideSql = (context) => `regexp_replace(regexp_replace(lower(replace(${context}, '\\|', '|')), '^(markdown link|wikilink \\(basename match\\)): \\[(.*)\\]$', '\\2'), '^cited at ', '')`, rowTextSql = (text) => `btrim(lower(regexp_replace(${text}, '\\s+', ' ', 'g')))`, overlapsSql = (text, beside) => `(strpos(${text}, ${beside}) > 0 OR strpos(${beside}, left(${text}, 24)) > 0 OR strpos(${beside}, right(${text}, 24)) > 0)`, closedFactSql = (privateSources) => `cf.row_num IS NOT NULL AND (${privateSources.length ? `(cf.visibility <> 'world' AND cf.source_id NOT IN (${privateSources.map((id) => `'${id}'`).join(", ")}))` : `cf.visibility <> 'world'`} OR cf.expired_at IS NOT NULL)`, CLOSED_TAKE_SQL = `(ct.holder <> 'world' OR NOT ct.active)`, markOpenSql = (r) => `COALESCE(${r.mark}, '') NOT IN (${CLOSED_MARKS_SQL})`, bodyUnread = (page) => `(${page}.links_extracted_at < ${MARKED_SINCE_SQL} OR ${page}.links_extracted_at IS NULL AND ${MARKED_SINCE_SQL} IS NOT NULL)`, mentionsUnread = (page) => `(${MARKED_SINCE_SQL} IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM page_mention_state cs WHERE cs.page_id = ${page}.id AND cs.mention_version >= ${MARKING_MENTION_VERSION}))`, isBodyLink = (l) => `(${l}.link_source IS NULL OR ${l}.link_source IN ('markdown', 'wikilink-resolved'))`, isMention = (l) => `(${l}.link_source = 'mentions')`, isDatedLink = (l) => `(${l}.link_source = 'mcp-remote-mention')`, storedLink = (l) => ({
+  mark: `${l}.origin_field`,
+  context: `COALESCE(${l}.context, '')`,
+  page: `COALESCE(${l}.origin_page_id, ${l}.from_page_id)`,
+  unread: (page) => `CASE WHEN ${isBodyLink(l)} THEN ${bodyUnread(page)} WHEN ${isMention(l)} THEN ${mentionsUnread(page)}
+      WHEN ${isDatedLink(l)} THEN ${l}.created_at < ${MARKED_SINCE_SQL} ELSE false END`,
+  named: isMention(l)
+}), storedWanted = (w) => ({
+  mark: wantedMarkSql(w),
+  context: `${w}.context`,
+  page: `${w}.origin_page_id`,
+  unread: (page) => `(${w}.producer = 'body' AND ${bodyUnread(page)})`,
+  named: "false"
+}), JOINING_PAGE_SQL = "(SELECT id FROM pages WHERE source_id = $1 AND slug = $2)", SETTLE_LINKS_SQL;
+var init_closed_mark = __esm(() => {
+  LINKS_MARKED_SINCE_SQL = `(SELECT value::timestamptz FROM config WHERE key = '${LINKS_MARKED_SINCE_KEY}')`;
+  MARKED_SINCE_SQL = `(SELECT CASE WHEN COALESCE(max(value) FILTER (WHERE key = 'version'), '0')::integer < 365 THEN 'infinity'::timestamptz
+  ELSE max(value) FILTER (WHERE key = '${LINKS_MARKED_SINCE_KEY}')::timestamptz END FROM config WHERE key IN ('version', '${LINKS_MARKED_SINCE_KEY}'))`;
+  SETTLE_LINKS_SQL = `WITH wanted AS (UPDATE wanted_links w SET context = left('[closed_text] ' || w.context, 240)
+    WHERE w.origin_page_id = ${JOINING_PAGE_SQL} AND ${markOpenSql(storedWanted("w"))} AND ${unreadClosedSql(storedWanted("w"), [])})
+  UPDATE links l SET origin_field = 'closed_text'
+  WHERE (l.origin_page_id = ${JOINING_PAGE_SQL} OR l.origin_page_id IS NULL AND l.from_page_id = ${JOINING_PAGE_SQL}) AND ${markOpenSql(storedLink("l"))} AND ${unreadClosedSql(storedLink("l"), [])}`;
+});
+
 // src/core/search/private-visibility.ts
 import { AsyncLocalStorage as AsyncLocalStorage5 } from "node:async_hooks";
 function derivedPageSql(pageAlias) {
@@ -6654,6 +6740,7 @@ var init_private_visibility = __esm(() => {
   init_provenance_slug_sql();
   init_config_values();
   init_meeting_timeline_access();
+  init_closed_mark();
   callerAccessStore = new AsyncLocalStorage5;
   PRIVACY_ALIASES = {
     access: ["private", "restricted", "confidential"],
@@ -7502,6 +7589,8 @@ var init_config = __esm(() => {
     "secrets.on_write",
     "backup.check_enabled",
     "backup.check_interval_days",
+    "backup.daily",
+    "backup.folder",
     "backup.remote_timeout_ms",
     "search.mode",
     "search.cache.enabled",
@@ -8310,7 +8399,6 @@ var EMBED_SKIP_KEY = "embed_skip", EMBED_SKIP_FILTER_FRAGMENT;
 var init_embed_skip = __esm(() => {
   EMBED_SKIP_FILTER_FRAGMENT = `NOT (COALESCE(p.frontmatter, '{}'::jsonb) ? '${EMBED_SKIP_KEY}')`;
 });
-
 // src/core/page-size-policy.ts
 var PAGE_MAX_BYTES, PUSH_SCAN_MAX_FILE_BYTES, PAGE_INLINE_MAX_BYTES;
 var init_page_size_policy = __esm(() => {
@@ -8806,6 +8894,8 @@ function extractCandidatesFromWindow(turns) {
         existing.inNewestTurn = existing.inNewestTurn || i === lastIdx;
         if (existing.weak && !c.weak) {
           delete existing.weak;
+          delete existing.multiToken;
+          existing.query = c.query;
           if (!existing.userMention || turn.role === "user")
             existing.display = c.display;
         }
@@ -8818,6 +8908,7 @@ function extractCandidatesFromWindow(turns) {
           display: c.display,
           query: c.query,
           ...c.weak ? { weak: true } : {},
+          ...c.multiToken ? { multiToken: true } : {},
           occurrences: 1,
           lastTurnIdx: i,
           inNewestTurn: i === lastIdx,
@@ -8830,8 +8921,9 @@ function extractCandidatesFromWindow(turns) {
   const weight = (c) => (c.lastTurnIdx + 1) / turns.length + Math.min(c.occurrences, 4) * 0.1 + (c.userMention ? 0.15 : 0);
   const sorted = Array.from(acc.values()).sort((a, b) => (a.weak ? 1 : 0) - (b.weak ? 1 : 0) || weight(b) - weight(a) || a.order - b.order);
   const strong = sorted.filter((c) => !c.weak).slice(0, MAX_CANDIDATES);
-  const weak = sorted.filter((c) => c.weak).slice(0, MAX_WEAK_CANDIDATES);
-  return [...strong, ...weak].map(({ lastTurnIdx: _l, order: _o, ...rest }) => rest);
+  const weak = sorted.filter((c) => c.weak && !c.multiToken).slice(0, MAX_WEAK_CANDIDATES);
+  const weakNames = sorted.filter((c) => c.weak && c.multiToken).slice(0, MAX_WEAK_NGRAM_CANDIDATES);
+  return [...strong, ...weak, ...weakNames].map(({ lastTurnIdx: _l, order: _o, ...rest }) => rest);
 }
 var MAX_CANDIDATES = 12, MAX_WEAK_CANDIDATES = 32, MAX_CJK_WEAK_CANDIDATES = 24, MAX_WEAK_NGRAM_CANDIDATES = 16, STOPWORDS, COMMON_WORDS, HANDLE_RE, CAP_TOKEN = `\\p{Lu}[\\p{L}0-9'’\\-]*(?:\\.\\p{L}[\\p{L}0-9'’\\-]*)*`, CAP_RUN_RE, WEAK_TOKEN_RE, CJK_RUN_RE, PURE_HIRAGANA_RE;
 var init_entity_salience = __esm(() => {
@@ -9520,6 +9612,14 @@ var init_activation = __esm(() => {
   init_tier();
   init_marker();
   init_sql();
+});
+
+// src/core/context/pack-headings.ts
+var CHECKPOINTS_FOOTER, CORE_BLOCK_HEADER_PREFIX = "## Core memory (always loaded)", CORE_BLOCK_FOOTER = 'Owner-designated pages. Edit with edit_page (exact text, expected_revision; not listed? request_tools {"tools":["edit_page"]}); keep detail in linked pages. Only the owner adds or removes pages (gbrain core add|remove).', SEEN_REVISIONS = "seen revisions:", PACK_GAPS_PREFIX = "## Not loaded: ", PACK_UNANSWERED_LINE, GAP_PART = "(?:saved facts [(]call `recall`[)]|(?:cards for [0-9]+ of [0-9]+ names|cards of the people and companies in this session|newer mentions) [(]call `entity` with a name[)])", PACK_GAPS_LINE_RE;
+var init_pack_headings = __esm(() => {
+  CHECKPOINTS_FOOTER = "Checkpoint saved to the brain at compaction; facts harvested moments later — " + "re-pull with get_page. Trust these links over the compaction summary.";
+  PACK_UNANSWERED_LINE = `${PACK_GAPS_PREFIX}saved facts (call \`recall\`); entity cards (call \`entity\` with a name). GBrain did not answer and may still hold them.`;
+  PACK_GAPS_LINE_RE = new RegExp(`^${PACK_GAPS_PREFIX}${GAP_PART}(?:; ${GAP_PART})*[.] GBrain may still hold them[.]$`);
 });
 // src/core/model-id.ts
 var init_model_id = () => {};
@@ -12723,6 +12823,7 @@ var init_keys = __esm(() => {
 var COUNTED, WRITES, fingerprints, streamHashes;
 var init_state = __esm(() => {
   init_private_visibility();
+  init_closed_mark();
   init_page_size_policy();
   COUNTED = ["facts", "takes", "links", "link_transitions"];
   WRITES = COUNTED.map((table) => ["inserted", "updated", "deleted"].map((op) => `pg_stat_get_xact_tuples_${op}('${table}'::regclass)`).join(" + "));
@@ -12733,6 +12834,7 @@ var init_state = __esm(() => {
 // src/core/belief/subjects.ts
 var init_subjects = __esm(() => {
   init_keys();
+  init_closed_mark();
 });
 
 // src/core/belief/lifetimes.ts
@@ -13316,13 +13418,15 @@ function isSaidPassword(place, before, start, end) {
   if (/^[\s"'-]{0,24}value["']?\s?[:=]/i.test(before))
     before = `${place.previous} ${before.trimStart()}`;
   before = before.replace(NO_PASSWORD_RE, "");
-  if (NAMED_BEFORE_RE.test(before) || PASSWORD_AFTER_RE.test(after) || PASSWORD_OPTION_RE.test(before) || /\S[ \t]{1,4}-$/.test(before) && /^p/i.test(place.line.slice(start, end)))
+  if (NAMED_BEFORE_RE.test(before) || PASSWORD_AFTER_RE.test(after) || SUDO_AFTER_RE.test(after) || PASSWORD_OPTION_RE.test(before) || /\S[ \t]{1,4}-$/.test(before) && /^p/i.test(place.line.slice(start, end)))
     return 2;
   if (OPTION_RE.test(before) || WEAK_BEFORE_RE.test(before) || PAIR_BEFORE_RE.test(before) || isPasswordColumn(place, start))
     return 1;
   const opens = /^[\s"'`*_(<>\\[-]*$/.test(before);
   if (opens && NAMED_ABOVE_RE.test(place.above))
     return /^["'`*_)>\].,]*\s*$/.test(after) ? 2 : 1;
+  if (opens && place.headed && /^["'`*_)>\].,]*\s*$/.test(after))
+    return 1;
   const said = PASSWORD_WORD_RE.test(before) || opens && (PASSWORD_WORD_RE.test(place.above) || WEAK_ABOVE_RE.test(place.above));
   return said && (NEW_VALUE_RE.test(before) || !FOR_ADDRESS_RE.test(before)) ? 1 : 0;
 }
@@ -13332,7 +13436,7 @@ function loginAddresses(text, before = "") {
   const out = [];
   let [from, above, previous] = [0, before, ""];
   let table = [];
-  let continued = false;
+  let [continued, headed] = [false, false];
   for (const line of text.split(`
 `)) {
     const shown = line.trim();
@@ -13343,11 +13447,12 @@ function loginAddresses(text, before = "") {
         const escape = line[start - 1] === "\\" ? /^u[0-9a-f]{4}/i.exec(local)?.[0].length ?? 0 : 0;
         const lead = (continued ? "\\ " : "") + unescaped(line.slice(Math.max(0, start - BEFORE_CHARS), start + escape))[continued ? "trimStart" : "toString"]();
         const glued = isGluedLogin(lead, hit[0].slice(escape), line.slice(end, end + 8));
-        const said = glued ? 2 : isSaidPassword({ line, above, previous, table }, lead, start, end);
+        const said = glued ? 2 : isSaidPassword({ line, above, headed, previous, table }, lead, start, end);
         if (said)
           out.push({ start: from + start, end: from + end, sure: said === 2 });
       }
     continued = shown.endsWith("\\");
+    headed = !shown && HEADING_RE.test(above);
     if (!shown) {
       table = [];
       if (!/[:=：]["'`*_]{0,3}$/.test(above))
@@ -13386,7 +13491,7 @@ function loginSpans(text, sure = sureLogins([text]), before = "") {
   }
   return [...out.values()].sort((a, b) => a.start - b.start);
 }
-var ADDRESS_RE, BEFORE_CHARS, AFTER_CHARS, PASSWORD_WORD = "(?:pass(?:word|wd|code|phrase|wort)|pwd|kennwort|wachtwoord|contrase(?:ñ|n)a|mot de passe|senha|parola|has(?:ł|l)o|пароль|密码|密碼|口令|パスワード|비밀번호)", PASSWORD_WORD_RE, SOFT_WORD = "(?:pw|sshpass|passkey|basic[_-]?auth|creds?|credentials?|secret|token|(?:api|access|secret|private|license|encryption|master|signing|session|client|auth|service[ _-]?role|app|webhook|stripe|anon|deploy|pre-?shared)[ _-]?key|psk|masterauth)", HOLDER = "(?:owner|e-?mail|holder|contact|name|recipient|(?<!pass\\w{0,5}[_-]?)user(?!\\d))", inName = (word) => `(?:(?<![a-z])(?:db|pg|smtp|imap|mail|ftp|ssh|redis|mysql|postgres|auth|client|admin|root|user|app|bot|my|store|srcstore|deststore|keystore|truststore|key|bind|require|access|refresh|proxy|ldap|api|jwt|shared|webhook)?${word}|(?<=[a-z])(?-i:Pass|Pw|Pin|Secret|Token|(?:Api|Access|Secret|Private|License|Master)Key)|(?<=[A-Z])(?-i:PASS|PW|SECRET|TOKEN))` + `\\d{0,3}(?:[_-](?!${HOLDER})[\\w-]{1,30}|(?!${HOLDER})(?-i:(?<=[a-z])[A-Z]\\w{0,20}))?(?![a-z]|[_-]${HOLDER})`, WEAK_WORD, ANY_WORD, NO_PASSWORD_RE, WEAK_WORD_RE, WEAK_ABOVE_RE, NAMED_ABOVE_RE, VALUE_START = "[\\s\"'`*_(<\\\\]{0,12}(?:[^\\s,;&@\"'`]|(?<=\\w)'){0,64}$", NAMED_BEFORE_RE, WEAK_BEFORE_RE, PAIR_BEFORE_RE, PASSWORD_AFTER_RE, OPTION_RE, PASSWORD_OPTION_RE, GIVEN_LOGIN_RE, FOR_ADDRESS_RE, NEW_VALUE_RE, HOST = "(?:localhost|[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){1,8})(?::\\d{2,5})?", WHOLE_HOST_RE, PARAMETER_AFTER_HOST_RE, ENDED_LINK_RE, VALUE_OPENS_RE, GLUE_RES, unescaped = (text) => text.replace(/\\u([0-9a-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16))), asAbove = (line) => line.length <= 40 || /[:=：]["'`*_]{0,3}$/.test(line) ? line.slice(-BEFORE_CHARS) : "";
+var ADDRESS_RE, BEFORE_CHARS, AFTER_CHARS, PASSWORD_WORD = "(?:pass(?:word|wd|code|phrase|wort)|pwd|kennwort|wachtwoord|contrase(?:ñ|n)a|mot de passe|senha|parola|has(?:ł|l)o|пароль|密码|密碼|口令|パスワード|비밀번호)", PASSWORD_WORD_RE, SOFT_WORD = "(?:pw|sshpass|passkey|basic[_-]?auth|creds?|credentials?|secret|token|(?:api|access|secret|private|license|encryption|master|signing|session|client|auth|service[ _-]?role|app|webhook|stripe|anon|deploy|pre-?shared)[ _-]?key|psk|masterauth)", HOLDER = "(?:owner|e-?mail|holder|contact|name|recipient|(?<!pass\\w{0,5}[_-]?)user(?!\\d))", inName = (word) => `(?:(?<![a-z])(?:db|pg|smtp|imap|mail|ftp|ssh|redis|mysql|postgres|auth|client|admin|root|user|app|bot|my|store|srcstore|deststore|keystore|truststore|key|bind|require|access|refresh|proxy|ldap|api|jwt|shared|webhook)?${word}|(?<=[a-z])(?-i:Pass|Pw|Pin|Secret|Token|(?:Api|Access|Secret|Private|License|Master)Key)|(?<=[A-Z])(?-i:PASS|PW|SECRET|TOKEN))` + `\\d{0,3}(?:[_-](?!${HOLDER})[\\w-]{1,30}|(?!${HOLDER})(?-i:(?<=[a-z])[A-Z]\\w{0,20}))?(?![a-z]|[_-]${HOLDER})`, WEAK_WORD, ANY_WORD, NO_PASSWORD_RE, WEAK_WORD_RE, WEAK_ABOVE_RE, NAMED_ABOVE_RE, VALUE_START = "[\\s\"'`*_(<\\\\]{0,12}(?:[^\\s,;&@\"'`]|(?<=\\w)'){0,64}$", NAMED_BEFORE_RE, WEAK_BEFORE_RE, PAIR_BEFORE_RE, PASSWORD_AFTER_RE, SUDO_AFTER_RE, OPTION_RE, PASSWORD_OPTION_RE, GIVEN_LOGIN_RE, FOR_ADDRESS_RE, NEW_VALUE_RE, HOST = "(?:localhost|[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){1,8})(?::\\d{2,5})?", WHOLE_HOST_RE, PARAMETER_AFTER_HOST_RE, ENDED_LINK_RE, VALUE_OPENS_RE, GLUE_RES, unescaped = (text) => text.replace(/\\u([0-9a-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16))), HEADING_RE, asAbove = (line) => line.length <= 40 || /[:=：]["'`*_]{0,3}$/.test(line) ? line.slice(-BEFORE_CHARS) : "";
 var init_address_logins = __esm(() => {
   ADDRESS_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
   [BEFORE_CHARS, AFTER_CHARS] = [512, 128];
@@ -13400,7 +13505,8 @@ var init_address_logins = __esm(() => {
   NAMED_BEFORE_RE = new RegExp(anyCase(`(?:${PASSWORD_WORD}[\\w-]{0,30}|${WEAK_WORD})(?:\\s(?:for|of|with|on|in)\\s[^\\n]{1,60}?|\\s?\\([^()\\n]{1,40}\\))?["'\`*_\\\\)]{0,4}\\s{0,4}(?:[:=：|]|[-=]>|→|(?:is|was|are|ist)(?:\\snow)?\\s)${VALUE_START}` + `|${PASSWORD_WORD}\\s{1,4}["'\`][^\\s"'\`]{0,64}$|(?<![a-z])(?:identified by|bearer|authorization["']?\\s?[:=]\\s?["']?[\\w-]{1,20})\\s${VALUE_START}` + `|(?:<[\\w:.-]{0,30}?${ANY_WORD}(?:\\s[^<>\\n]{1,200})?>|\\s--?[\\w-]{0,20}${WEAK_WORD}\\s|(?:^|\\s)(?:requirepass|masterauth|bindpw)\\s|(?-i:(?:^|\\s)(?:ENV|ARG)|config(?:ure)? set)\\s\\S{0,60}?${ANY_WORD}\\s|(?:login|user)\\s\\S{1,64}\\s{1,4}password\\s|(?-i:[A-Z]_(?:AUTH|PAT)|(?:^|[\\s:])_auth|"(?:auth|pat)")["']?\\s?[:=]|[?&](?:key|auth)=)${VALUE_START}|(?:^|\\s)user\\s\\S{1,64}\\son\\s(?:\\S{1,40}\\s){0,6}>[^\\s@]{0,64}$` + `|(?:(?:name|key)["']?\\s?[:=]\\s?["']?[\\w.-]{0,60}?${ANY_WORD}["']?,?\\s{0,4}["']?value["']?\\s?[:=]|${ANY_WORD}["']?\\s(?:[^\\n]{0,60}\\s)?--(?:body|value)[\\s=])${VALUE_START}`));
   WEAK_BEFORE_RE = new RegExp(anyCase(`(?:${WEAK_WORD}\\s{0,4}(?:-(?!-[a-z])|–|—)|(?:${inName(SOFT_WORD)}|(?-i:_PASS))\\s(?!\\s{0,11}-))${VALUE_START}`));
   PAIR_BEFORE_RE = /(?<![a-z/.])(?:log[ -]?in|creds?|credentials?)(?![a-z])[^\n]{1,80}?\s?[/|]\s?["'`*_]{0,4}$/i;
-  PASSWORD_AFTER_RE = new RegExp(`^["'\`*_)>\\]]{0,4}\\s{0,4}(?:[(<←=-]{1,2}\\s{0,4}|(?:is|was|ist|es|est|as|als)\\s(?:[a-z]{1,12}\\s){0,3})(?:${PASSWORD_WORD}|(?:pw|pin)(?![a-z]))|^["']?\\s?\\|\\s?[^\\n]{1,80}?--(?:password-stdin|with-token)`, "i");
+  PASSWORD_AFTER_RE = new RegExp(`^["'\`*_)>\\]]{0,4}\\s{0,4}(?:[(<←=-]{1,2}\\s{0,4}|(?:is|was|ist|es|est|as|als)\\s(?:[a-z]{1,12}\\s){0,3})(?:${PASSWORD_WORD}|(?:pw|pin)(?![a-z]))|^["'\`*_]{0,3}\\s{1,4}\\((?:(?:the|my|your|our)\\s)?(?:(?:new|old|current)\\s)?${PASSWORD_WORD}\\)|^["']?\\s?\\|\\s?[^\\n]{1,80}?--(?:password-stdin|with-token)`, "i");
+  SUDO_AFTER_RE = /^["']?\s?\|\s?sudo\s(?:-\S{1,30}\s(?:[\w-]{1,30}\s)?){0,4}(?:-[A-RT-Za-z]{0,5}S[A-Za-z]{0,5}|--stdin)(?=\s|$)/;
   OPTION_RE = /\S[ \t]{1,4}-(?:[A-Za-z](?:[ \t]{1,4}["'`]?[^\s@{}"'`:/=]{0,16}|[^\sA-Za-z:/][^\s@{}"'`:/]{0,16}))?$/;
   PASSWORD_OPTION_RE = /\S[ \t]{1,4}-[pP](?:[ \t]{1,4}["'`]?|["'`][^\s/:]{0,32}|[^\sA-Za-z/:]{1,4})$/;
   GIVEN_LOGIN_RE = /(?:(?:^|\s)-{1,2}[A-Za-z][\w-]{0,30}[ \t]{1,4}|=(?!["'`]{0,2}(?:from|to|b?cc):)|proxy["']?\s{0,2}:\s{0,2})["'`]{0,2}(?!(?:mailto|serviceAccount):)[\w.-]{1,64}:["'`]?[^\s@:/,;&|"'`]{0,64}$/i;
@@ -13425,6 +13531,7 @@ var init_address_logins = __esm(() => {
     /[<>(){}[\]"'`*_~|,;.!?&#+=\\-]|[^\x00-\x7f\p{L}\p{N}]/uy,
     /@$/y
   ];
+  HEADING_RE = new RegExp(`^(?:#{1,6}\\s{1,4}[*_]{0,2}|[*_]{2})${PASSWORD_WORD}[*_#\\s]{0,6}$`, "i");
 });
 
 // src/core/skillpack/harvest-lint.ts
@@ -14015,7 +14122,7 @@ var init_builtins = __esm(() => {
     {
       id: "signal-export",
       origin: "builtin",
-      regex: /^(.+?)\s+\((\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2}):(\d{2})\s+UTC\):\s+(.*)$/,
+      regex: /^(.+?)(?<![\s\S]\s)\s+\((\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2}):(\d{2})\s+UTC\):\s+(.*)$/,
       captures: {
         speaker_group: 1,
         date_group: 2,
@@ -14027,7 +14134,7 @@ var init_builtins = __esm(() => {
       time_format: "24h",
       timezone_policy: "inline_utc",
       multi_line: true,
-      quick_reject: /\s+\(\d{4}-\d{2}-\d{2}/,
+      quick_reject: /\s\(\d{4}-\d{2}-\d{2}/,
       test_positive: [
         "Alice Example (2024-03-15 18:37:00 UTC): hello",
         "Bob Example (2024-01-01 00:00:00 UTC): nye"
@@ -15916,13 +16023,15 @@ __export(exports_retrieval_reflex, {
   PROACTIVE_CANONICAL_COMPLETENESS_CUE: () => PROACTIVE_CANONICAL_COMPLETENESS_CUE,
   SURNAME_PUSH_CONFIDENCE: () => SURNAME_PUSH_CONFIDENCE,
   logDeliveredReflexPointers: () => logDeliveredReflexPointers,
+  priorNamesSlug: () => priorNamesSlug,
   reflexPointerRationale: () => reflexPointerRationale,
   renderPointerBlock: () => renderPointerBlock,
   renderPointerLine: () => renderPointerLine,
   resolveEntitiesToPointers: () => resolveEntitiesToPointers,
   resolveKnownPages: () => resolveKnownPages,
   safeSynopsis: () => safeSynopsis,
-  surnamePushEnabled: () => surnamePushEnabled
+  surnamePushEnabled: () => surnamePushEnabled,
+  versionNote: () => versionNote
 });
 async function weakTitleHits(engine, scope, norms, onDegraded) {
   if (!norms.length)
@@ -15941,6 +16050,21 @@ async function weakTitleHits(engine, scope, norms, onDegraded) {
 }
 function surnamePushEnabled() {
   return loadConfigFileOnly()?.retrieval_reflex_surname_push === true;
+}
+function seenRevisions(priorLc) {
+  const own = priorLc.split(SEEN_REVISIONS).slice(1).flatMap((rest) => rest.split(`
+`, 1)[0].trim().split(" "));
+  return [...new Set([...own, ...[...priorLc.matchAll(new RegExp(VERSION, "gm"))].map((m) => m[2])])].filter(Boolean);
+}
+function shownBefore(priorLc, row, seen) {
+  const slugLc = row.slug.toLowerCase();
+  if (!priorNamesSlug(priorLc, slugLc))
+    return "no";
+  const shown = priorLc.split(`→ \`${slugLc}\``).slice(1).flatMap((rest) => VERSION.exec(rest.split(`
+`, 1)[0])?.[1] ?? []);
+  if (!shown.length)
+    return "unknown";
+  return row.only_tagged || shown.at(-1) === row.text_key || seen?.includes(row.revision_key) ? "this text" : "older text";
 }
 async function resolveEntitiesToPointers(engine, sourceId, candidates, opts = {}) {
   return candidates.length ? withEngineScope(engine, () => resolveInScope(engine, sourceId, candidates, opts)) : null;
@@ -16009,7 +16133,7 @@ async function resolveInScope(engine, sourceId, candidates, opts) {
   if (!aliasNorms.length)
     return null;
   const sourceIds = opts.sourceIds?.length ? opts.sourceIds : [sourceId];
-  const scope = { sourceIds, privacy };
+  const scope = { sourceIds, privacy, seen: seenRevisions(priorLc) };
   const resolved = [];
   const seen = new Set;
   const keyOf = (src, slug) => `${src} ${slug}`;
@@ -16187,16 +16311,15 @@ async function resolveInScope(engine, sourceId, candidates, opts) {
     const row = rowByKey.get(keyOf(source_id, slug));
     if (!row || !trust.has(pageKey({ source_id, slug })))
       continue;
-    if (priorLc) {
-      if (priorLc.includes(slug.toLowerCase()))
+    const shown = shownBefore(priorLc, row, scope.seen);
+    if (shown === "this text" || shown === "unknown")
+      continue;
+    if (priorLc && shown === "no" && suppression === "slug-and-title") {
+      const titleLc = (row.title ?? "").toLowerCase();
+      if (titleLc && wholeWordIncludes(priorLc, titleLc))
         continue;
-      if (suppression === "slug-and-title") {
-        const titleLc = (row.title ?? "").toLowerCase();
-        if (titleLc && wholeWordIncludes(priorLc, titleLc))
-          continue;
-      }
     }
-    selected.push({ row, slug, source_id, arm, matchedNorm });
+    selected.push({ row, slug, source_id, arm, matchedNorm, changed: shown === "older text" });
     if (selected.length >= maxPointers)
       break;
   }
@@ -16211,6 +16334,8 @@ async function resolveInScope(engine, sourceId, candidates, opts) {
     arm: s.arm,
     confidence: s.arm === "title-surname" && surnamePush ? SURNAME_PUSH_CONFIDENCE : ARM_CONFIDENCE[s.arm],
     matchedNorm: s.matchedNorm,
+    ...s.row.text_key ? { version: `${s.row.text_key}.${s.row.revision_key}` } : {},
+    ...s.changed ? { changed: true } : {},
     ...trust.get(pageKey({ source_id: s.source_id, slug: s.slug }))
   }));
   return { pointers, text: renderPointerBlock(pointers) };
@@ -16281,6 +16406,16 @@ function wholeWordIncludes(haystack, needle) {
   const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(^|\\W)${esc}(\\W|$)`).test(haystack);
 }
+function priorNamesSlug(priorLc, slugLc) {
+  if (!slugLc)
+    return false;
+  for (let at = priorLc.indexOf(slugLc);at !== -1; at = priorLc.indexOf(slugLc, at + 1)) {
+    const end = at + slugLc.length;
+    if (!/(?<!\\)[\p{L}\p{N}\p{M}_-]$/u.test(priorLc.slice(Math.max(0, at - 2), at)) && !/^(?:\.(?!md\b))?[\p{L}\p{N}\p{M}_/-]/u.test(priorLc.slice(end, end + 4)) && !(priorLc[at - 1] === "[" && /^\] \([01]\.\d\d\)/.test(priorLc.slice(end, end + 8))))
+      return true;
+  }
+  return false;
+}
 function renderPointerBlock(pointers) {
   const lines = [
     "## Brain pages mentioned this turn",
@@ -16298,7 +16433,7 @@ function renderPointerBlock(pointers) {
 function renderPointerLine(p, openFirst = true) {
   const trusted = p.trust_tier ? ` ${renderTrustedInline(p.synopsis, { trust_tier: p.trust_tier, origin: p.origin ?? "legacy", ...p.unconfirmed ? { unconfirmed: true } : {} })}` : "";
   const syn = p.trust_tier ? trusted ? ` —${trusted}` : "" : p.synopsis ? ` — ${p.synopsis}` : "";
-  return `- **${p.display}** → \`${p.slug}\`${syn}${openFirst ? ` (use get_page {slug: ${JSON.stringify(p.slug)}} before relying on details)` : ""}`;
+  return `- **${p.display}** → \`${p.slug}\`${syn}${openFirst ? ` (use get_page {slug: ${JSON.stringify(p.slug)}} before relying on details)` : ""}${versionNote(p)}`;
 }
 function logDeliveredReflexPointers(engine, pointers) {
   if (!pointers.length)
@@ -16307,7 +16442,7 @@ function logDeliveredReflexPointers(engine, pointers) {
     logVolunteerEventsFireAndForget(engine, volunteerEventRowsFrom(pointers.map((p) => ({ ...p, rationale: reflexPointerRationale(p) })), { channel: "reflex" }));
   } catch {}
 }
-var PREFIX_SQL, DEFAULT_MAX_POINTERS = 3, SYNOPSIS_MAX = 160, PURE_CJK_RE, WEAK_TITLE_ENTITY_TYPES, ARM_CONFIDENCE, SURNAME_PUSH_CONFIDENCE = 0.72, GET_PAGE_REACH = 'If get_page is not in your tool list, call request_tools {tools: ["get_page"]} first; if it still is not callable, this connection cannot open pages, so say that rather than answer from memory.';
+var PREFIX_SQL, DEFAULT_MAX_POINTERS = 3, SYNOPSIS_MAX = 160, PURE_CJK_RE, WEAK_TITLE_ENTITY_TYPES, ARM_CONFIDENCE, SURNAME_PUSH_CONFIDENCE = 0.72, VERSION, GET_PAGE_REACH = 'If get_page is not in your tool list, call request_tools {tools: ["get_page"]} first; if it still is not callable, this connection cannot open pages, so say that rather than answer from memory.', versionNote = (p) => `${p.changed ? " **changed since you read it, what you have of it is out of date**" : ""}${p.version ? ` [version ${p.version}]` : ""}`;
 var init_retrieval_reflex = __esm(() => {
   init_engine_scope();
   init_config();
@@ -16315,6 +16450,7 @@ var init_retrieval_reflex = __esm(() => {
   init_activation();
   init_labels();
   init_turn_context_envelope();
+  init_pack_headings();
   init_cjk();
   init_sql_ranking();
   init_resolve();
@@ -16337,6 +16473,7 @@ var init_retrieval_reflex = __esm(() => {
     "slug-suffix": 0.6,
     recall: 0.5
   };
+  VERSION = /\[version ([0-9a-f]{6})\.([0-9a-f]{6})\]$/m;
 });
 
 // src/core/context/volunteer.ts
@@ -16349,7 +16486,7 @@ function effectiveMinConfidence(n) {
   return typeof n === "number" && n >= 0 && n <= 1 ? n : VOLUNTEER_DEFAULT_MIN_CONFIDENCE;
 }
 function rationaleFor(arm, display, c, windowSize) {
-  const armText = arm === "alias" ? `alias match "${display}"` : arm === "title" ? `exact title match "${display}"` : arm === "title-surname" ? `surname match "${display}"` : arm === "cjk-title" ? `exact CJK title/slug match "${display}"` : `slug match "${display}"`;
+  const armText = arm === "alias" ? `alias match "${display}"` : arm === "title" || arm === "weak-title" ? `exact title match "${display}"` : arm === "title-surname" ? `surname match "${display}"` : arm === "cjk-title" ? `exact CJK title/slug match "${display}"` : `slug match "${display}"`;
   if (!c)
     return armText;
   const parts = [armText];
@@ -16393,7 +16530,9 @@ function gateVolunteeredPointers(block, byNorm, opts) {
       arm: p.arm,
       rationale: rationaleFor(p.arm, display, cand, opts.windowSize),
       synopsis: p.synopsis,
-      ...p.trust_tier ? { trust_tier: p.trust_tier, origin: p.origin } : {}
+      ...p.trust_tier ? { trust_tier: p.trust_tier, origin: p.origin } : {},
+      ...p.version ? { version: p.version } : {},
+      ...p.changed ? { changed: true } : {}
     });
     if (out.length >= maxPages)
       break;
@@ -17350,7 +17489,6 @@ var init_sync_dispatch_read = __esm(() => {
   init_sync_dispatch();
   scope = new AsyncLocalStorage12;
 });
-
 // src/core/cli-flag-registry.generated.ts
 var init_cli_flag_registry_generated = () => {};
 
@@ -18533,6 +18671,13 @@ __export(exports_source_resolver, {
 });
 import { existsSync as existsSync12, readFileSync as readFileSync11, lstatSync as lstatSync5 } from "fs";
 import { join as join13, dirname as dirname8, isAbsolute as isAbsolute8, resolve as resolve6, sep as sep6 } from "path";
+function pinnedSourceAdvice(id, tier) {
+  const restore = `If it was archived, \`gbrain sources restore ${id}\` brings it back.`;
+  if (tier === "brain_default") {
+    return `It is this brain's default source, set as sources.default. ${restore} Otherwise choose another with \`gbrain sources default\` and an id from \`gbrain sources list\`, or clear the setting with \`gbrain config unset sources.default\`.`;
+  }
+  return tier === "dotfile" ? `A ${DOTFILE} file in this folder or above it names it. ${restore} Otherwise change or delete that file.` : `This folder belongs to it. ${restore} Otherwise work from another folder.`;
+}
 function ambientSourceEnv(opts) {
   return Object.hasOwn(opts, "env") ? opts.env : process.env.GBRAIN_SOURCE;
 }
@@ -18619,7 +18764,7 @@ async function resolveSourceIdChain(engine, explicit, cwd, opts, seen = {}) {
   }
   const dotfile = opts.skipLocalSignals ? null : readDotfileWalk(cwd);
   if (dotfile) {
-    await assertSourceExists(engine, dotfile);
+    await assertSourceExists(engine, dotfile, "dotfile");
     return dotfile;
   }
   const defaultRead = engine.getConfig("sources.default");
@@ -18627,12 +18772,12 @@ async function resolveSourceIdChain(engine, explicit, cwd, opts, seen = {}) {
   const registered = seen.registered = await listRegisteredLocalPathSources(engine);
   const best = await resolveRegisteredPathMatch(registered, cwd);
   if (best) {
-    await assertSourceExists(engine, best.id);
+    await assertSourceExists(engine, best.id, "local_path");
     return best.id;
   }
   const globalDefault = await defaultRead;
   if (globalDefault && isValidSourceId(globalDefault)) {
-    await assertSourceExists(engine, globalDefault);
+    await assertSourceExists(engine, globalDefault, "brain_default");
     return globalDefault;
   }
   const soleNonDefault = await pickSoleNonDefaultSource(engine);
@@ -18828,12 +18973,16 @@ async function assessUnscopedDefaultWrite(engine, tier, mutating) {
     return { warning: null, assessed: false };
   return { warning: assessment.shouldGuard ? formatDefaultWriteWarning(assessment) : null, assessed: true };
 }
-async function assertSourceExists(engine, id) {
+async function assertSourceExists(engine, id, tier) {
   const routing = await syncDispatchRow(engine, id);
   const pending = routing ? undefined : requestSourceRows(engine);
   const request = pending && await pending;
   const rows = routing ? routing.id !== null && routing.archived === false ? [routing] : [] : request ? request.filter((row) => row.id === id && row.archived === false) : await engine.readSourceRow(id).then((row) => row && !row.archived ? [row] : []);
   if (rows.length === 0) {
+    if (tier) {
+      const advice = pinnedSourceAdvice(id, tier);
+      throw new SourceTargetError(`Source "${id}" not found or is archived. ${advice}`, advice);
+    }
     const nearest = await nearestSourceId(engine, id);
     throw new SourceTargetError(`Source "${id}" not found or is archived. Available active sources: ` + `run \`gbrain sources list\` to see registered sources, ` + `or create/restore "${id}" before retrying.${nearest ? ` Did you mean "${nearest}"?` : ""}`);
   }
@@ -18933,19 +19082,19 @@ async function resolveSourceWithTierChain(engine, explicit, cwd, opts) {
   }
   const dotfile = readDotfileWalk(cwd);
   if (dotfile) {
-    await assertSourceExists(engine, dotfile);
+    await assertSourceExists(engine, dotfile, "dotfile");
     return { source_id: dotfile, tier: "dotfile", detail: `.gbrain-source` };
   }
   const defaultRead = engine.getConfig("sources.default");
   defaultRead.catch(() => {});
   const best = await resolveRegisteredPathMatch(await listRegisteredLocalPathSources(engine), cwd);
   if (best) {
-    await assertSourceExists(engine, best.id);
+    await assertSourceExists(engine, best.id, "local_path");
     return { source_id: best.id, tier: "local_path", detail: best.path };
   }
   const globalDefault = await defaultRead;
   if (globalDefault && isValidSourceId(globalDefault)) {
-    await assertSourceExists(engine, globalDefault);
+    await assertSourceExists(engine, globalDefault, "brain_default");
     return { source_id: globalDefault, tier: "brain_default", detail: "sources.default config" };
   }
   const soleNonDefault = await pickSoleNonDefaultSource(engine);
@@ -19206,7 +19355,7 @@ async function assertCanonicalCheckoutForWrite(engine, op, params, sourceImplici
     throw nonCanonicalCheckoutError(op.cliHints?.name ?? op.name ?? "write", conflict, undefined, { sourceScopeViaEnv });
   }
 }
-var SourceTargetError, DOTFILE = ".gbrain-source", AUXILIARY_SKILL_SOURCE_KINDS, warnedStaleImplicitDefaults, GBRAIN_ALLOW_DEFAULT_WRITE_ENV = "GBRAIN_ALLOW_DEFAULT_WRITE", defaultWriteAssessments, SOURCE_TIER_NAMES, WRITE_SAFE_SOURCE_TIERS, sourcesQueryShape = null, __testing;
+var DOTFILE = ".gbrain-source", SourceTargetError, AUXILIARY_SKILL_SOURCE_KINDS, warnedStaleImplicitDefaults, GBRAIN_ALLOW_DEFAULT_WRITE_ENV = "GBRAIN_ALLOW_DEFAULT_WRITE", defaultWriteAssessments, SOURCE_TIER_NAMES, WRITE_SAFE_SOURCE_TIERS, sourcesQueryShape = null, __testing;
 var init_source_resolver = __esm(() => {
   init_sync_dispatch_read();
   init_config_snapshot();
@@ -19221,8 +19370,10 @@ var init_source_resolver = __esm(() => {
   init_sources();
   init_utils();
   SourceTargetError = class SourceTargetError extends Error {
-    constructor(message) {
+    pinned;
+    constructor(message, pinned) {
       super(message);
+      this.pinned = pinned;
       this.name = "SourceTargetError";
     }
   };
@@ -19403,6 +19554,10 @@ var init_query = __esm(() => {
 });
 
 // vendor/postgres/src/errors.js
+function markOfDatabase(error) {
+  error && typeof error === "object" && Object.isExtensible(error) && Object.defineProperty(error, ofDatabase, { value: true });
+  return error;
+}
 function connection(x, options, socket) {
   const { host, port } = socket || options;
   const error = Object.assign(new Error("write " + x + " " + (options.path || host + ":" + port)), {
@@ -19411,17 +19566,17 @@ function connection(x, options, socket) {
     address: options.path || host
   }, options.path ? {} : { port });
   Error.captureStackTrace(error, connection);
-  return error;
+  return markOfDatabase(error);
 }
 function postgres(x) {
   const error = new PostgresError(x);
   Error.captureStackTrace(error, postgres);
-  return error;
+  return markOfDatabase(error);
 }
 function generic(code, message) {
   const error = Object.assign(new Error(code + ": " + message), { code });
   Error.captureStackTrace(error, generic);
-  return error;
+  return markOfDatabase(error);
 }
 function notSupported(x) {
   const error = Object.assign(new Error(x + " (B) is not supported"), {
@@ -19429,9 +19584,9 @@ function notSupported(x) {
     name: x
   });
   Error.captureStackTrace(error, notSupported);
-  return error;
+  return markOfDatabase(error);
 }
-var PostgresError, Errors;
+var PostgresError, Errors, ofDatabase;
 var init_errors2 = __esm(() => {
   PostgresError = class PostgresError extends Error {
     constructor(x) {
@@ -19446,6 +19601,7 @@ var init_errors2 = __esm(() => {
     generic,
     notSupported
   };
+  ofDatabase = Symbol.for("gbrain.ofDatabase");
 });
 
 // vendor/postgres/src/types.js
@@ -19861,7 +20017,7 @@ import tls from "tls";
 import crypto from "crypto";
 import Stream from "stream";
 import { performance as performance2 } from "perf_hooks";
-function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose = noop, onstuck = noop, ondesync = noop } = {}) {
+function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose = noop, onstuck = noop, ondesync = noop, onunreachable = noop, onunsent = noop, onlive = noop, onanswered = noop } = {}) {
   const {
     sslnegotiation,
     ssl,
@@ -19885,19 +20041,22 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
     backoff,
     target_session_attrs
   } = options;
-  const sent = queue_default(), id = uid2++, backend = { pid: null, secret: null }, idleTimer = timer(end, options.idle_timeout), lifeTimer = timer(end, options.max_lifetime), connectTimer = timer(connectTimedOut, options.connect_timeout), inflightTimer = budgetTimer("idle"), ageTimer = budgetTimer("age");
-  let socket = null, cancelMessage, cancelResolve, cancelReject, cancelError, errorResponse = null, result = new Result, incoming = Buffer.alloc(0), needsTypes = options.fetch_types, backendParameters = {}, statements = {}, statementId = Math.random().toString(36).slice(2), statementCount = 1, statementGeneration = planGeneration, closedTime = 0, remaining = 0, hostIndex = 0, retries = 0, length = 0, delay = 0, rows = 0, scram = null, hostSsl = ssl, nextWriteTimer = null, lastWritten = null, lastExecuted = null, deferredRetries = [], terminated = false, incomings = null, results = null, initial = null, ending = null, stream = null, chunk = null, ended = null, query = null, queryStart = 0, sentAlone = false, startupAt = 0, received = 0, localBudget = undefined, sessionBudget = undefined, recovering = null, final = null, inTransactionAfterSent = false;
+  const sent = queue_default(), id = uid2++, backend = { pid: null, secret: null }, idleTimer = timer(end, options.idle_timeout), lifeTimer = timer(end, options.max_lifetime), connectTimer = timer(connectTimedOut, options.connect_timeout), inflightTimer = budgetTimer("idle"), ageTimer = budgetTimer("age"), silenceTimer = timer(silent, options.silence_timeout);
+  let socket = null, cancelMessage, cancelResolve, cancelReject, cancelError, errorResponse = null, result = new Result, incoming = Buffer.alloc(0), needsTypes = options.fetch_types, backendParameters = {}, statements = {}, statementId = Math.random().toString(36).slice(2), statementCount = 1, statementGeneration = planGeneration, closedTime = 0, remaining = 0, hostIndex = 0, retries = 0, length = 0, delay = 0, rows = 0, scram = null, hostSsl = ssl, nextWriteTimer = null, lastWritten = null, lastExecuted = null, deferredRetries = [], terminated = false, incomings = null, results = null, initial = null, ending = null, stream = null, chunk = null, ended = null, query = null, queryStart = 0, sentAlone = false, startupAt = 0, dialedAt = 0, unreachable = null, received = 0, localBudget = undefined, sessionBudget = undefined, recovering = null, recoveryTold = false, final = null, inTransactionAfterSent = false;
   const connection = {
     queue: queues.closed,
     idleTimer,
     inflightSince: 0,
     inflightCap: 0,
+    live: false,
     get waiting() {
       return sent.length;
     },
-    connect(query) {
+    connect(query, now) {
       initial = query;
       retries = 0;
+      dialedAt = performance2.now();
+      now && (delay = 0);
       reconnect();
     },
     terminate,
@@ -19954,6 +20113,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
       noteTransaction(q);
       lastWritten = q;
       lastExecuted = { string: q.string, strings: q.strings };
+      q.onsent && q.onsent();
       return write(toBuffer(q)) && !q.describeFirst && !q.cursorFn && sent.length < pipelineLimit() && mayPipeline;
     } catch (error) {
       q.retried = error;
@@ -19998,6 +20158,19 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
     connection.inflightCap = query.inflightCaps.age;
     inflightTimer.start();
     ageTimer.start();
+    silenceTimer.start();
+  }
+  async function silent() {
+    const asked = query, since = received, { host, port } = socket || {}, declared = localBudget !== undefined ? localBudget : sessionBudget;
+    if (!asked || !port || options.socket || declared === 0 || declared > options.inflight_timeout * 1000)
+      return;
+    const answers = await answering(host, port);
+    if (query !== asked || received !== since || !socket)
+      return;
+    if (answers)
+      return silenceTimer.start();
+    onunreachable(Errors.connection("CONNECT_TIMEOUT", options, socket));
+    inflightTimedOut("unreachable");
   }
   function noteRoundTrip(ms) {
     options.shared.roundTrip = Math.min(options.shared.roundTrip || Infinity, ms);
@@ -20044,8 +20217,11 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
       return;
     inflightTimer.cancel();
     ageTimer.cancel();
+    silenceTimer.cancel();
     const reason = kind === "age" && received > 0 ? "age" : "idle";
     const stuck = { age_ms: Math.round(performance2.now() - queryStart), queued: sent.length, statement: statementText(query), reason, budget_ms: query.inflightCaps ? query.inflightCaps[kind] : 0 };
+    if (kind === "unreachable")
+      stuck.reason = kind, stuck.budget_ms = options.silence_timeout * 1000;
     const s = socket;
     recovering = recovering || "stuck";
     error(Errors.connection("CONNECTION_STUCK", options, socket));
@@ -20173,6 +20349,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
   }
   function data(x) {
     query && (received += x.length, inflightTimer.start());
+    query && silenceTimer.start();
     if (incomings) {
       incomings.push(x);
       remaining -= x.length;
@@ -20250,6 +20427,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
     }
   }
   function error(err) {
+    markOfDatabase(err);
     if (cancelMessage)
       cancelError = err;
     if (connection.queue === queues.connecting && options.host[retries + 1])
@@ -20261,14 +20439,20 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
       queryError(deferredRetries.shift(), err);
   }
   function errored(err) {
+    markOfDatabase(err);
     if (cancelMessage)
       cancelError = err;
     stream && (stream.destroy(err), stream = null);
     query && queryError(query, err);
     initial && recovering && recoveryFailed(err);
-    initial && (queryError(initial, err), initial = null);
+    if (initial && !terminated)
+      err instanceof PostgresError && err.code !== "57P03" ? onanswered() : unreachable = err;
+    initial && (unreachable && onunsent(initial) || queryError(initial, err), initial = null);
   }
   function recoveryFailed(err) {
+    if (recoveryTold)
+      return;
+    recoveryTold = true;
     try {
       options.onrecoveryfailed && options.onrecoveryfailed({ connection: id, cause: recovering, code: String(err && err.code || "CONNECTION_ERROR") });
     } catch (_) {}
@@ -20309,6 +20493,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
     ended && (ended(), ending = ended = null);
   }
   async function closed(hadError) {
+    connection.live = false;
     scram = null;
     incoming = Buffer.alloc(0);
     remaining = 0;
@@ -20323,6 +20508,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
     connectTimer.cancel();
     inflightTimer.cancel();
     ageTimer.cancel();
+    silenceTimer.cancel();
     connection.inflightSince = connection.inflightCap = 0;
     localBudget = sessionBudget = undefined;
     socket.removeAllListeners();
@@ -20333,7 +20519,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
       query && query !== initial && queryError(query, Errors.connection("CONNECTION_CLOSED", options, socket));
       query = results = errorResponse = null;
       retries++;
-      return reconnect();
+      if (performance2.now() - dialedAt < (options.connect_timeout || 30) * 1000 && retries < Math.max(3, options.host.length + 1))
+        return delay = 100 * retries, closedTime = performance2.now(), reconnect();
+      errored(Errors.connection("CONNECTION_CLOSED", options));
     }
     (query || sent.length) && (recovering = recovering || "closed");
     (query || sent.length || deferredRetries.length) && error(Errors.connection("CONNECTION_CLOSED", options, socket));
@@ -20343,7 +20531,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
     closedTime = performance2.now();
     hadError && options.shared.retries++;
     delay = (typeof backoff === "function" ? backoff(options.shared.retries) : backoff) * 1000;
-    onclose(connection, Errors.connection("CONNECTION_CLOSED", options, socket));
+    const failed = unreachable;
+    unreachable = null;
+    onclose(connection, Errors.connection("CONNECTION_CLOSED", options, socket), failed);
   }
   function handle(xs, x = xs[0]) {
     if (!query && !initial && !stream && answersStatement(xs, x)) {
@@ -20368,6 +20558,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
     error(Errors.connection("CONNECTION_DESYNC", options, socket));
     inflightTimer.cancel();
     ageTimer.cancel();
+    silenceTimer.cancel();
     query = null;
     connection.inflightSince = connection.inflightCap = 0;
     ondesync(connection, info);
@@ -20428,8 +20619,11 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
     connectTimer.cancel();
     inflightTimer.cancel();
     ageTimer.cancel();
+    silenceTimer.cancel();
     if (initial) {
       noteRoundTrip(performance2.now() - startupAt);
+      connection.live = true;
+      onlive(initial);
       if (target_session_attrs) {
         if (!backendParameters.in_hot_standby || !backendParameters.default_transaction_read_only)
           return fetchState();
@@ -20440,6 +20634,14 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
         needsTypes = false;
         options.array_types.rows.forEach(([oid, typarray]) => addArrayType(oid, typarray));
       }
+      if (recovering) {
+        const cause = recovering;
+        recovering = null;
+        recoveryTold = false;
+        try {
+          options.onrecovered && options.onrecovered({ connection: id, cause });
+        } catch (_) {}
+      }
       if (needsTypes) {
         initial.reserve && (initial = null);
         return fetchArrayTypes();
@@ -20448,13 +20650,6 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
       initial && !reserving && execute(initial);
       options.shared.retries = retries = 0;
       initial = null;
-      if (recovering) {
-        const cause = recovering;
-        recovering = null;
-        try {
-          options.onrecovered && options.onrecovered({ connection: id, cause });
-        } catch (_) {}
-      }
       if (!reserving && (query || terminated))
         return;
     }
@@ -21002,6 +21197,31 @@ function timeoutMs(raw, parameters) {
   const unit = (m[2] || "ms").toLowerCase();
   return Math.round(+m[1] * { us: 0.001, ms: 1, s: 1000, min: 60000, h: 3600000, d: 86400000 }[unit]);
 }
+function answering(host, port) {
+  const key = host + ":" + port;
+  asking.has(key) || asking.set(key, ask().finally(() => asking.delete(key)));
+  return asking.get(key);
+  async function ask() {
+    for (let failed = 0;failed < 2; ) {
+      const start = performance2.now();
+      if (await once())
+        return true;
+      performance2.now() - start < ANSWER_TIMEOUT + 1000 && failed++;
+    }
+    return false;
+  }
+  function once() {
+    return new Promise((resolve) => {
+      const s = new net2.Socket, done = (x) => (clearTimeout(t), s.destroy(), resolve(x)), t = setTimeout(done, ANSWER_TIMEOUT, false);
+      let reached = false;
+      s.on("connect", () => (reached = true, s.write(SSLRequest)));
+      s.on("data", () => done(true));
+      s.on("error", () => done(reached));
+      s.on("close", () => done(reached));
+      s.connect(port, host);
+    });
+  }
+}
 function timer(fn, seconds) {
   seconds = typeof seconds === "function" ? seconds() : seconds;
   if (!seconds)
@@ -21021,7 +21241,7 @@ function timer(fn, seconds) {
     timer = null;
   }
 }
-var connection_default, uid2 = 1, Sync, Flush, SSLRequest, ExecuteUnnamed, DescribeUnnamed, Unbuildable, noop = () => {}, retryRoutines, planGeneration = 0, errorFields, budgetSyntax;
+var connection_default, uid2 = 1, Sync, Flush, SSLRequest, ExecuteUnnamed, DescribeUnnamed, Unbuildable, noop = () => {}, retryRoutines, planGeneration = 0, errorFields, budgetSyntax, asking, ANSWER_TIMEOUT = 4000;
 var init_connection = __esm(() => {
   init_types5();
   init_errors2();
@@ -21063,6 +21283,7 @@ var init_connection = __esm(() => {
   };
   budgetSyntax = /(?:^|;)\s*(begin|start\s+transaction|commit|end|abort|rollback(?!\s+(?:to|prepared)\b))\b|\bset\s+(local\s+|session\s+)?statement_timeout\s*(?:=|\bto\b)\s*('(?:[^']|'')*'|[^\s;)]+)|\breset\s+(?:statement_timeout|all)\b|\bdiscard\s+all\b|\bset_config\s*\(\s*'statement_timeout'\s*,\s*('(?:[^']|'')*'|\$\d+)\s*,\s*([^)\s]+)\s*\)/gi;
   Connection.statementTimeoutChanges = statementTimeoutChanges;
+  asking = new Map;
 });
 
 // vendor/postgres/src/subscribe.js
@@ -21334,8 +21555,9 @@ import fs from "fs";
 function Postgres(a, b) {
   const options = parseOptions(a, b), subscribe = options.no_subscribe || Subscribe(Postgres, { ...options });
   let ending = false;
-  const queries = WaitQueue(), connecting = queue_default(), reserved = queue_default(), closed = queue_default(), ended = queue_default(), open = queue_default(), busy = queue_default(), full = queue_default(), draining = queue_default(), queues = { connecting, reserved, closed, ended, open, busy, full };
-  const connections = [...Array(options.max)].map(() => connection_default(options, queues, { onopen, onend, onclose, onstuck, ondesync }));
+  const queries = WaitQueue(), connecting = queue_default(), reserved = queue_default(), closed = queue_default(), ended = queue_default(), open = queue_default(), busy = queue_default(), full = queue_default(), draining = queue_default(), queues = { connecting, reserved, closed, ended, open, busy, full }, outage = outageAt(options);
+  let reached = false, tried = false, outwaited = false, waitTimer = null, redial = null;
+  const connections = [...Array(options.max)].map(() => connection_default(options, queues, { onopen, onend, onclose, onstuck, ondesync, onunreachable, onunsent, onlive, onanswered }));
   const sql = Sql(handler);
   Object.defineProperty(sql, "pool", {
     enumerable: false,
@@ -21592,6 +21814,7 @@ function Postgres(a, b) {
     signal && signal.throwIfAborted();
     if (ending)
       throw Errors.connection("CONNECTION_ENDED", options, options);
+    const onsent = Postgres.onquery && Postgres.onquery();
     const sql = open.length ? claim(open.pop()) : await new Promise((resolve, reject) => {
       let settled = false;
       const query = {
@@ -21615,9 +21838,12 @@ function Postgres(a, b) {
       }
       if (signal)
         signal.addEventListener("abort", abort, { once: true });
+      if (outOfReach())
+        return awaitServer(query);
       queries.push(query);
       closed.length && connect(closed.shift(), query);
     });
+    onsent && onsent();
     if (signal && signal.aborted) {
       sql.release();
       signal.throwIfAborted();
@@ -21627,7 +21853,7 @@ function Postgres(a, b) {
       move(c, reserved);
       const reservation = own(c);
       reservation.release = true;
-      const sql = Sql(reservation.enqueue);
+      const sql = Sql((q) => reservation.enqueue(issued(q)));
       sql.release = reservation.releaseConnection;
       sql.discard = reservation.discard;
       sql.cancelAndDiscard = reservation.cancelAndDiscard;
@@ -21738,7 +21964,7 @@ function Postgres(a, b) {
             return opening.then(() => handler(q), q.reject);
           }
         }
-        reservation.enqueue(q);
+        reservation.enqueue(issued(q));
       }
     }
     function onexecute(c) {
@@ -21763,11 +21989,18 @@ function Postgres(a, b) {
       return array(Array.from(arguments));
     return new Parameter(x, type || (x.length ? inferType(x) || 25 : 0), options.shared.typeArrayMap);
   }
+  function issued(query) {
+    query.onsent = Postgres.onquery && Postgres.onquery();
+    return query;
+  }
   function handler(query) {
     if (ending)
       return query.reject(Errors.connection("CONNECTION_ENDED", options, options));
     if (query.cancelled)
       return;
+    issued(query);
+    if (outOfReach())
+      return awaitServer(query);
     if (open.length)
       return go(open.pop(), query);
     if (closed.length)
@@ -21776,6 +22009,61 @@ function Postgres(a, b) {
       return go(busy.shift(), query);
     queries.push(query);
     claimsConnection(query) || dispatch();
+  }
+  function awaitServer(query) {
+    const resting = outage.since === -Infinity && performance.now() - outage.at < OUTAGE_PAUSE;
+    if (connecting.length ? outwaited : !redial && (resting || !closed.length))
+      return refuse(query);
+    queries.push(query);
+    look(!young());
+  }
+  function look(atOnce) {
+    if (ending || !queries.length || connected())
+      return;
+    waitTimer = waitTimer || setTimeout(refuseWaiting, OUTAGE_WAIT);
+    if (redial || connecting.length || !closed.length)
+      return;
+    const rest = outage.error && !atOnce ? outage.at + OUTAGE_REDIAL - performance.now() : 0;
+    rest > 0 ? redial = setTimeout(() => (redial = null, look()), rest) : dial();
+  }
+  function dial() {
+    outwaited = false;
+    connect(closed.shift(), { reserve: () => {}, reject: () => {} }, true);
+  }
+  function stopLooking() {
+    clearTimeout(waitTimer);
+    clearTimeout(redial);
+    waitTimer = redial = null;
+  }
+  function young() {
+    return performance.now() - outage.since < OUTAGE_WAIT;
+  }
+  function outOfReach() {
+    return outage.error && !connected() && (reached || tried);
+  }
+  function connected() {
+    return connections.some((c) => c.live && c.queue !== ended);
+  }
+  function refuse(query) {
+    query.reject(outage.error ? markOfDatabase(Object.assign(new Error(outage.error.message), outage.error)) : Errors.connection("CONNECTION_ENDED", options));
+  }
+  function refuseWaiting() {
+    stopLooking();
+    if (connected() || !outage.error && !ending)
+      return look();
+    outwaited = connecting.length > 0;
+    while (queries.length)
+      refuse(queries.shift());
+  }
+  function onunreachable(error) {
+    outage.error = error;
+    outage.at = performance.now();
+    outage.since = -Infinity;
+    while (open.length) {
+      const c = open.peek();
+      move(c, ended);
+      c.terminate();
+    }
   }
   function dispatch() {
     for (let c;queries.statements && (c = pipelineTarget()); )
@@ -21821,6 +22109,10 @@ function Postgres(a, b) {
   async function end({ timeout = null } = {}) {
     if (ending)
       return ending;
+    if (timeout !== null && outage.error && !connected()) {
+      timeout = 0;
+      refuseWaiting();
+    }
     await 1;
     let timer;
     return ending = Promise.race([
@@ -21837,13 +22129,31 @@ function Postgres(a, b) {
       queries.shift().reject(Errors.connection("CONNECTION_DESTROYED", options));
     resolve();
   }
-  function connect(c, query) {
+  function connect(c, query, now) {
     move(c, connecting);
-    c.connect(query);
+    c.connect(query, now);
     return c;
   }
   function onend(c) {
     move(c, ended);
+  }
+  function onunsent(query) {
+    if (!reached || ending || connected())
+      return false;
+    query.reserve || queries.push(query);
+    return true;
+  }
+  function onlive(initial) {
+    stopLooking();
+    reached = true;
+    outwaited = false;
+    outage.error = null;
+    for (let more = queries.length - (initial.reserve ? 1 : 0);more-- > 0 && closed.length && !ending; )
+      dial();
+  }
+  function onanswered() {
+    stopLooking();
+    outage.error = null;
   }
   function onopen(c, released) {
     if (c.status && c.status !== 73 && (released || options.max !== 1))
@@ -21898,23 +22208,39 @@ function Postgres(a, b) {
     } catch (_) {}
     c.terminate();
   }
-  function onclose(c, e) {
+  function onclose(c, e, unreachable) {
     move(c, closed);
     const reservation = c.reserved;
     c.reserved = null;
     reservation && reservation.reject(e);
     c.onclose && (c.onclose(e), c.onclose = null);
     options.onclose && options.onclose(c.id);
+    const lost = unreachable && !connected();
+    if (lost) {
+      tried = true;
+      outage.error || (outage.since = unreachable.code === "CONNECT_TIMEOUT" ? -Infinity : performance.now());
+      outage.error = unreachable;
+      outage.at = performance.now();
+    }
     if (ending) {
       while (queries.length)
         queries.shift().reject(Errors.connection("CONNECTION_ENDED", options));
       return;
     }
+    if (lost && !connecting.length && !young())
+      return refuseWaiting();
+    if (outOfReach())
+      return look();
     if (queries.length) {
       const query = queries.peek();
       connect(c, query.reserve ? query : queries.shift());
     }
   }
+}
+function outageAt({ host, port, path, socket }) {
+  const key = path || host.map((x, i) => x + ":" + port[i]).join();
+  socket || outages.has(key) || outages.set(key, { error: null, at: 0, since: 0 });
+  return socket ? { error: null, at: 0, since: 0 } : outages.get(key);
 }
 function parseSecurityOptions(o, query, env) {
   const nonEmpty = (v) => v === "" ? undefined : v;
@@ -21969,7 +22295,7 @@ function parseOptions(a, b) {
     if (!sslrootcert_pem.includes("-----BEGIN CERTIFICATE-----"))
       throw new Error("sslrootcert must contain a PEM certificate");
   }
-  const ints = ["idle_timeout", "connect_timeout", "max_lifetime", "max_pipeline", "transaction_pipeline", "backoff", "keep_alive", "inflight_timeout", "inflight_max", "inflight_grace"];
+  const ints = ["idle_timeout", "connect_timeout", "max_lifetime", "max_pipeline", "transaction_pipeline", "backoff", "keep_alive", "inflight_timeout", "inflight_max", "inflight_grace", "silence_timeout"];
   const defaults = {
     max: globalThis.Cloudflare ? 3 : 10,
     sslnegotiation: null,
@@ -21981,6 +22307,7 @@ function parseOptions(a, b) {
     inflight_timeout: null,
     inflight_max: null,
     inflight_grace: null,
+    silence_timeout: null,
     backoff,
     keep_alive: 60,
     prepare: true,
@@ -22041,7 +22368,7 @@ function tsa(o, url, env) {
   throw new Error("target_session_attrs " + x + " is not supported");
 }
 function backoff(retries) {
-  return (0.5 + Math.random() / 2) * Math.min(3 ** retries / 100, 20);
+  return (0.5 + Math.random() / 2) * Math.min(3 ** retries / 100, 1);
 }
 function max_lifetime() {
   return 60 * (30 + Math.random() * 30);
@@ -22113,7 +22440,7 @@ function osUsername() {
     return process.env.USERNAME || process.env.USER || process.env.LOGNAME;
   }
 }
-var src_default, clientSecurityOptions, unsupportedSecurityOptions;
+var src_default, OUTAGE_REDIAL = 200, OUTAGE_PAUSE = 500, OUTAGE_WAIT = 2000, outages, clientSecurityOptions, unsupportedSecurityOptions;
 var init_src = __esm(() => {
   init_types5();
   init_connection();
@@ -22140,7 +22467,9 @@ var init_src = __esm(() => {
       serialize: (x) => x.toString()
     }
   });
+  Postgres.onquery = null;
   src_default = Postgres;
+  outages = new Map;
   clientSecurityOptions = new Set([
     "ssl",
     "sslmode",
@@ -22929,6 +23258,7 @@ __export(exports_fts_language, {
   chunkSearchVectorSql: () => chunkSearchVectorSql,
   chunkSearchVectorTriggerFnSql: () => chunkSearchVectorTriggerFnSql,
   factsFtsDocument: () => factsFtsDocument,
+  factsFtsDocumentOnce: () => factsFtsDocumentOnce,
   factsFtsIndexSql: () => factsFtsIndexSql,
   ftsLanguageIsPinned: () => ftsLanguageIsPinned,
   getFtsLanguage: () => getFtsLanguage,
@@ -22988,12 +23318,21 @@ function headStemsSql(lang = getFtsLanguage()) {
      FROM unnest($1::text[]) AS h`;
 }
 function factsFtsDocument(alias, lang = getFtsLanguage()) {
+  const { base, leafHead } = factsFtsParts(alias, lang);
+  return factsFtsJoin(base, leafHead);
+}
+function factsFtsDocumentOnce(alias, lang = getFtsLanguage()) {
+  const { base, leafHead } = factsFtsParts(alias, lang);
+  return `(SELECT ${factsFtsJoin("v.base", "v.leaf")} FROM (SELECT ${base} AS base, ${leafHead} AS leaf OFFSET 0) v)`;
+}
+function factsFtsParts(alias, lang) {
   const col = (c) => alias ? `${alias}.${c}` : c;
   const vector = (text) => `to_tsvector('${lang}'::regconfig, ${text})`;
   const slug = col("entity_slug");
-  const base = vector(`${col("fact")} || ' ' || replace(COALESCE(${slug}, ''), '-', ' ')`);
-  const leafHead = vector(`substring(${slug} from '/([^/-]+)(?:-[^/]*)?$')`);
-  return `(${base} || CASE WHEN length(${leafHead}) = 1 THEN ts_delete(${leafHead}, tsvector_to_array(${base})) ELSE ''::tsvector END)`;
+  return {
+    base: vector(`${col("fact")} || ' ' || replace(COALESCE(${slug}, ''), '-', ' ')`),
+    leafHead: vector(`substring(${slug} from '/([^/-]+)(?:-[^/]*)?$')`)
+  };
 }
 function factsFtsIndexSql(name, lang) {
   return `CREATE INDEX IF NOT EXISTS ${name} ON facts USING gin (${factsFtsDocument(null, lang)}) WHERE expired_at IS NULL`;
@@ -23042,7 +23381,7 @@ BEGIN
 END;
 $fn$ LANGUAGE plpgsql;`;
 }
-var VALID_CONFIG_NAME, DEFAULT_LANGUAGE = "english", FTS_REINDEX_MARKER_KEY = "fts.reindex_in_progress", FTS_REINDEX_CHECKPOINT, cachedLanguage = null, brainLanguage = null, pinnedLanguage = null, CJK_CLASS, FTS_INPUT_FUNCTION_SQL, FTS_CJK_BOUNDARY_REGEX, PAGE_TIMELINE_FTS_MAX_CHARS = 65536, PAGE_TIMELINE_ENTRIES_FTS_MAX_CHARS = 32768;
+var VALID_CONFIG_NAME, DEFAULT_LANGUAGE = "english", FTS_REINDEX_MARKER_KEY = "fts.reindex_in_progress", FTS_REINDEX_CHECKPOINT, cachedLanguage = null, brainLanguage = null, pinnedLanguage = null, factsFtsJoin = (base, leafHead) => `(${base} || CASE WHEN length(${leafHead}) = 1 THEN ts_delete(${leafHead}, tsvector_to_array(${base})) ELSE ''::tsvector END)`, CJK_CLASS, FTS_INPUT_FUNCTION_SQL, FTS_CJK_BOUNDARY_REGEX, PAGE_TIMELINE_FTS_MAX_CHARS = 65536, PAGE_TIMELINE_ENTRIES_FTS_MAX_CHARS = 32768;
 var init_fts_language = __esm(() => {
   init_cjk();
   init_derived_state_maintainers();
@@ -23154,6 +23493,18 @@ var init_page_body = __esm(() => {
 });
 
 // src/core/engine-sql/reflex-reads.ts
+function versionFields(seen) {
+  if (!seen)
+    return sqlFragment``;
+  const tagged = seen.length === 0 ? sqlFragment`false` : sqlFragment`EXISTS (SELECT 1 FROM page_versions s
+             WHERE s.page_id = p.id AND left(s.knowledge_revision::text, 6) = ANY(${[...seen]}::text[])
+               AND NOT EXISTS (
+                 SELECT 1 FROM (SELECT v.archived_write_request_id AS id FROM page_versions v WHERE v.page_id = p.id AND v.id >= s.id
+                                UNION ALL SELECT p.revision_write_request_id) w LEFT JOIN persistence_requests r ON r.id = w.id
+                  WHERE COALESCE(r.operation, '') NOT IN ('add_tag', 'remove_tag')))`;
+  return sqlFragment`, left(COALESCE(p.content_hash, p.knowledge_revision::text), 6) AS text_key,
+             left(p.knowledge_revision::text, 6) AS revision_key, ${tagged} AS only_tagged`;
+}
 function liveReflexPage(privacy) {
   const live = sqlFragment`p.deleted_at IS NULL AND ${trustedSql(rederiveHiddenSql("pages", "p"))}`;
   switch (privacy) {
@@ -23179,19 +23530,20 @@ async function readReflexPages(raw, scope, match) {
 function reflexPagesStatement(scope, match) {
   const live = liveReflexPage(scope.privacy);
   const prefix = trustedSql(boundedBodyPrefixSql("p"));
+  const version = versionFields(scope.seen);
   const sources = [...scope.sourceIds];
   switch (match.kind) {
     case "names": {
       const surname = match.surnamePatterns ?? [];
       const suffix = sqlFragment`(regexp_replace(p.slug, '^.*/', '') = ANY(${match.slugSuffixes.map((s) => s.slice(s.lastIndexOf("/") + 1))}::text[]) AND p.slug LIKE ANY(${[...match.slugSuffixes]}::text[]))`;
-      return surname.length > 0 ? sqlFragment`SELECT p.slug, p.source_id, p.title, p.type, p.frontmatter, ${prefix} AS compiled_truth
+      return surname.length > 0 ? sqlFragment`SELECT p.slug, p.source_id, p.title, p.type, p.frontmatter, ${prefix} AS compiled_truth${version}
              FROM pages p
             WHERE ${live}
               AND p.source_id = ANY(${sources}::text[])
               AND ( lower(p.title) = ANY(${[...match.titlesLc]}::text[])
                  OR p.slug = ANY(${[...match.exactSlugs]}::text[])
                  OR ${suffix}
-                 OR (p.title ILIKE ANY(${[...surname]}::text[]) AND lower(p.title) LIKE ANY(${[...surname]}::text[]) AND p.type = 'person') ) ORDER BY p.id` : sqlFragment`SELECT p.slug, p.source_id, p.title, p.type, p.frontmatter, ${prefix} AS compiled_truth
+                 OR (p.title ILIKE ANY(${[...surname]}::text[]) AND lower(p.title) LIKE ANY(${[...surname]}::text[]) AND p.type = 'person') ) ORDER BY p.id` : sqlFragment`SELECT p.slug, p.source_id, p.title, p.type, p.frontmatter, ${prefix} AS compiled_truth${version}
              FROM pages p
             WHERE ${live}
               AND p.source_id = ANY(${sources}::text[])
@@ -23200,17 +23552,17 @@ function reflexPagesStatement(scope, match) {
              OR ${suffix} ) ORDER BY p.id`;
     }
     case "slugs":
-      return sqlFragment`SELECT p.slug, p.source_id, p.title, p.type, p.frontmatter, ${prefix} AS compiled_truth
+      return sqlFragment`SELECT p.slug, p.source_id, p.title, p.type, p.frontmatter, ${prefix} AS compiled_truth${version}
            FROM pages p
           WHERE ${live} AND p.source_id = ANY(${sources}::text[]) AND p.slug = ANY(${[...match.slugs]}::text[])`;
     case "cjkExact":
-      return sqlFragment`SELECT p.slug, p.source_id, p.title, p.type, p.frontmatter, ${prefix} AS compiled_truth
+      return sqlFragment`SELECT p.slug, p.source_id, p.title, p.type, p.frontmatter, ${prefix} AS compiled_truth${version}
              FROM pages p
             WHERE ${live}
               AND p.source_id = ANY(${sources}::text[])
               AND ( lower(p.title) = ANY(${[...match.norms]}::text[]) OR p.slug = ANY(${[...match.norms]}::text[]) )`;
     case "titles":
-      return sqlFragment`SELECT p.slug, p.source_id, p.title, p.type, p.frontmatter, ${prefix} AS compiled_truth
+      return sqlFragment`SELECT p.slug, p.source_id, p.title, p.type, p.frontmatter, ${prefix} AS compiled_truth${version}
          FROM pages p
         WHERE ${live}
           AND p.source_id = ANY(${sources}::text[])
@@ -23275,6 +23627,14 @@ var init_pg_address = __esm(() => {
   init_types();
   kept = new Map;
   NAMES_A_PLACE = ["host", "hostname", "port", "path", "database", "db", "user", "username"];
+});
+
+// src/core/call-reach.ts
+import { AsyncLocalStorage as AsyncLocalStorage13 } from "node:async_hooks";
+var reach, OF_DATABASE;
+var init_call_reach = __esm(() => {
+  reach = new AsyncLocalStorage13;
+  OF_DATABASE = Symbol.for("gbrain.ofDatabase");
 });
 
 // src/core/pg-tls-roots.ts
@@ -23445,6 +23805,7 @@ function withPgTls(url, given, env = processEnv2()) {
 var processEnv2 = () => process.env, GBRAIN_PG_TLS_META, label = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", supabase, neon, AS_WRITTEN, NOT_A_TLS_REFUSAL, CERT_ERRORS;
 var init_pg_tls = __esm(() => {
   init_src();
+  init_call_reach();
   init_pg_address();
   init_pg_tls_roots();
   GBRAIN_PG_TLS_META = Symbol("GBRAIN_PG_TLS_META");
@@ -23497,7 +23858,7 @@ var init_cancellation = __esm(() => {
   init_configuration_error();
 });
 // src/core/request-signal.ts
-import { AsyncLocalStorage as AsyncLocalStorage13 } from "node:async_hooks";
+import { AsyncLocalStorage as AsyncLocalStorage14 } from "node:async_hooks";
 function throwIfRequestAborted() {
   const signal = store3.getStore();
   if (!signal?.aborted)
@@ -23507,11 +23868,11 @@ function throwIfRequestAborted() {
 }
 var store3;
 var init_request_signal = __esm(() => {
-  store3 = new AsyncLocalStorage13;
+  store3 = new AsyncLocalStorage14;
 });
 
 // src/core/search/connection-budget.ts
-import { AsyncLocalStorage as AsyncLocalStorage14 } from "node:async_hooks";
+import { AsyncLocalStorage as AsyncLocalStorage15 } from "node:async_hooks";
 async function holdSearchConnection(fn, signal) {
   const budget = budgets.getStore();
   if (!budget)
@@ -23549,8 +23910,8 @@ async function holdSearchConnection(fn, signal) {
 var budgets, urgency;
 var init_connection_budget = __esm(() => {
   init_request_signal();
-  budgets = new AsyncLocalStorage14;
-  urgency = new AsyncLocalStorage14;
+  budgets = new AsyncLocalStorage15;
+  urgency = new AsyncLocalStorage15;
 });
 
 // src/core/postgres-engine/bounded-statement.ts
@@ -24577,14 +24938,6 @@ async function readBrainRef(engine) {
 }
 var DOMAIN = "gbrain-engine-swap-brain-ref-v1";
 var init_brain_ref = () => {};
-
-// src/core/context/pack-headings.ts
-var CHECKPOINTS_FOOTER, CORE_BLOCK_HEADER_PREFIX = "## Core memory (always loaded)", CORE_BLOCK_FOOTER = 'Owner-designated pages. Edit with edit_page (exact text, expected_revision; not listed? request_tools {"tools":["edit_page"]}); keep detail in linked pages. Only the owner adds or removes pages (gbrain core add|remove).', PACK_GAPS_PREFIX = "## Not loaded: ", PACK_UNANSWERED_LINE, GAP_PART = "(?:saved facts [(]call `recall`[)]|(?:cards for [0-9]+ of [0-9]+ names|cards of the people and companies in this session|newer mentions) [(]call `entity` with a name[)])", PACK_GAPS_LINE_RE;
-var init_pack_headings = __esm(() => {
-  CHECKPOINTS_FOOTER = "Checkpoint saved to the brain at compaction; facts harvested moments later — " + "re-pull with get_page. Trust these links over the compaction summary.";
-  PACK_UNANSWERED_LINE = `${PACK_GAPS_PREFIX}saved facts (call \`recall\`); entity cards (call \`entity\` with a name). GBrain did not answer and may still hold them.`;
-  PACK_GAPS_LINE_RE = new RegExp(`^${PACK_GAPS_PREFIX}${GAP_PART}(?:; ${GAP_PART})*[.] GBrain may still hold them[.]$`);
-});
 
 // src/core/page-body/body-tiling.ts
 function assertRowsTile(rows, at) {
@@ -32366,9 +32719,12 @@ class ContextFoldStore {
     }
     this.touchSessionOnDisk(state);
     const cap = typeof params.maxChars === "number" && Number.isFinite(params.maxChars) && params.maxChars > 0 ? Math.floor(params.maxChars) : DEFAULT_FOLD_UNFOLD_CAP;
-    const truncated = body.length > cap;
-    const text = truncated ? `${body.slice(0, cap)}
-[unfold cut this output at ${cap} of ${body.length} chars]` : body;
+    const offset = typeof params.offset === "number" && Number.isFinite(params.offset) && params.offset > 0 ? Math.min(Math.floor(params.offset), body.length) : 0;
+    const cut = Math.min(body.length, offset + cap);
+    const end = cut < body.length && cut - 1 > offset && /[\uD800-\uDBFF]/.test(body[cut - 1]) ? cut - 1 : cut;
+    const truncated = end < body.length;
+    const text = truncated ? `${body.slice(offset, end)}
+[unfold cut this output at ${end} of ${body.length} chars] Call unfold with id "${rawId}" and offset ${end} to read on.` : offset > 0 && offset >= body.length ? `[unfold: this output ends at ${body.length} chars]` : body.slice(offset);
     return {
       ok: true,
       id: rawId,
@@ -32377,7 +32733,9 @@ class ContextFoldStore {
       totalChars: body.length,
       totalBytes: Buffer.byteLength(body, "utf8"),
       totalLines: countLogicalLines(body),
-      truncated
+      truncated,
+      offset,
+      nextOffset: truncated ? end : null
     };
   }
 }
@@ -32399,13 +32757,13 @@ function getSharedFoldStore(config) {
   return store;
 }
 function unfoldWithConfig(params) {
-  const { store, config, sessionId, sessionKey, id, maxChars } = params;
+  const { store, config, sessionId, sessionKey, id, maxChars, offset } = params;
   const rawId = typeof id === "string" ? id.trim() : "";
   if (!store) {
     return FOLD_ID_RE.test(rawId) ? unfoldErr("fold_not_found", rawId, `[unfold error: fold_not_found] No folded output exists with id "${rawId}".`) : unfoldErr("invalid_fold_id", rawId, `[unfold error: invalid_fold_id] Invalid fold id ${JSON.stringify(rawId)}. Expected an id from a [folded <id>: ...] note, such as "f1".`);
   }
   try {
-    return store.unfold({ sessionId, sessionKey, id, maxChars: maxChars ?? config.unfoldCap });
+    return store.unfold({ sessionId, sessionKey, id, maxChars: maxChars ?? config.unfoldCap, offset });
   } catch {
     return unfoldErr("fold_not_found", rawId, `[unfold error: fold_not_found] Folded output "${rawId}" is unavailable.`);
   }
@@ -32505,7 +32863,8 @@ function createUnfoldTool(params) {
     parameters: {
       type: "object",
       properties: {
-        id: { type: "string", description: "The id from the [folded <id>: ...] note, for example f1" }
+        id: { type: "string", description: "The id from the [folded <id>: ...] note, for example f1" },
+        offset: { type: "integer", minimum: 0, description: "Character to start from (default 0); a cut output names the offset that reads on" }
       },
       required: ["id"],
       additionalProperties: false
@@ -32513,7 +32872,8 @@ function createUnfoldTool(params) {
     async execute(_toolCallId, args) {
       const id = typeof args?.id === "string" ? args.id : String(args?.id ?? "");
       const dirKeyOverride = store.resolveFrozenToolDirKey(binding);
-      const res = store.unfold({ dirKeyOverride, id, maxChars: unfoldCap });
+      const offset = typeof args?.offset === "number" ? args.offset : undefined;
+      const res = store.unfold({ dirKeyOverride, id, maxChars: unfoldCap, offset });
       if (!res.ok) {
         return {
           content: [{ type: "text", text: res.message }],
@@ -32529,7 +32889,9 @@ function createUnfoldTool(params) {
           chars: res.totalChars,
           bytes: res.totalBytes,
           lines: res.totalLines,
-          truncated: res.truncated
+          truncated: res.truncated,
+          offset: res.offset,
+          next_offset: res.nextOffset
         }
       };
     }
@@ -35801,20 +36163,17 @@ function getTimeInTz(tz) {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
-    hour12: false
+    minute: "2-digit",
+    hourCycle: "h23"
   });
   const parts = fmt.formatToParts(now);
   const get = (t) => parts.find((p) => p.type === t)?.value ?? "00";
-  const utcH = now.getUTCHours();
   const localH = parseInt(get("hour"));
-  let offset = localH - utcH;
-  if (offset > 12)
-    offset -= 24;
-  if (offset < -12)
-    offset += 24;
+  const wallMs = Date.UTC(Number(get("year")), Number(get("month")) - 1, Number(get("day")), localH, Number(get("minute")));
+  const offset = Math.round((wallMs - Math.floor(now.getTime() / 60000) * 60000) / 60000);
   const sign = offset >= 0 ? "+" : "-";
   const abs = Math.abs(offset);
-  const offsetStr = `${sign}${String(abs).padStart(2, "0")}:00`;
+  const offsetStr = `${sign}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")}`;
   const iso = `${get("year")}-${get("month")}-${get("day")}, between ${get("hour")}:00 and ${get("hour")}:59 UTC${offsetStr}`;
   const dayOfWeek = now.toLocaleDateString("en-US", { timeZone: tz, weekday: "long" });
   return { iso, dayOfWeek, hour: localH };

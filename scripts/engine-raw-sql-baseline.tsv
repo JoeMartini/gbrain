@@ -48,7 +48,7 @@ src/commands/doctor/checks/attest-read-access.ts	execute_raw	1
 src/commands/doctor/checks/calibration.ts	execute_raw	10
 src/commands/doctor/checks/captured-facts.ts	execute_raw	1
 src/commands/doctor/checks/connectors.ts	execute_raw	1
-src/commands/doctor/checks/consolidation-cycle.ts	execute_raw	2
+src/commands/doctor/checks/consolidation-cycle.ts	execute_raw	3	+1 repeatedPhaseFailures: one read of minion_jobs for sources whose autopilot cycles keep failing at one phase; no typed engine method reads job outcomes by source
 src/commands/doctor/checks/content-quality.ts	execute_raw	9
 src/commands/doctor/checks/conversation-outcomes.ts	execute_raw	3
 src/commands/doctor/checks/coordination-lock.ts	execute_raw	1
@@ -141,6 +141,7 @@ src/commands/doctor/checks/slug-collisions.ts	execute_raw	2
 src/commands/doctor/checks/slug-path-mismatch.ts	execute_raw	2
 src/commands/doctor/checks/stale-embedding-effects.ts	execute_raw	2
 src/commands/doctor/checks/storage-manifest.ts	execute_raw	2
+src/commands/doctor/checks/stored-file-pointers.ts	execute_raw	1	#13447: reads the folders of the sources, as the other folder checks do
 src/commands/doctor/checks/strict-facts-outside-git.ts	execute_raw	1
 src/commands/doctor/checks/supervisor-health.ts	execute_raw	1
 src/commands/doctor/checks/sync-failures.ts	execute_raw	1
@@ -182,6 +183,7 @@ src/commands/extract-status.ts	execute_raw	1
 src/commands/extract-timeline-db.ts	execute_raw	2
 src/commands/extract-tree.ts	execute_raw	1	#13032: reads (slug, source_path, type) for live file-backed pages of the source to preserve off-disk sparse/symlink link targets and types without detoasting bodies; moves behind a typed engine method with extract.ts
 src/commands/extract.ts	execute_raw	3
+src/commands/files-remove.ts	execute_raw	2	#13447: looks whether a page or a kept copy still has the stored file that gbrain files remove would delete
 src/commands/files.ts	execute_raw	1
 src/commands/files.ts	sql_template	4
 src/commands/frontmatter-install-hook.ts	execute_raw	3
@@ -969,6 +971,7 @@ src/core/persistence/skill-activation.ts	execute_raw	12
 src/core/persistence/soak-counters.ts	execute_raw	4
 src/core/persistence/source-lifecycle.ts	execute_raw	34	a source-retire batch names its page ids before it deletes them, so their facts are settled in the same transaction
 src/core/persistence/staging.ts	execute_raw	4
+src/core/persistence/stored-files.ts	execute_raw	2	#13447: takes the attached mark off a file's row and kept copies when the notes folder claims it, next to the kept_page_rows SQL of kept-pages.ts
 src/core/persistence/sync-administration.ts	execute_raw	1
 src/core/persistence/sync-admission.ts	execute_raw	4
 src/core/persistence/sync-admitted.ts	execute_raw	1
@@ -1094,6 +1097,7 @@ src/core/repair/frontmatter.ts	execute_raw	7
 src/core/repair/ghost-pages.ts	execute_raw	1
 src/core/repair/label-write.ts	execute_raw	1
 src/core/repair/legacy-twins.ts	execute_raw	9
+src/core/repair/long-numbers.ts	execute_raw	11	gbrain repair long-numbers: the scan in groups of 1,000 pages, the bulk write of numbers under a revision check and the marks it carries; used nowhere else
 src/core/repair/loop-facts.ts	execute_raw	2
 src/core/repair/lost-fence-rows.ts	execute_raw	10
 src/core/repair/missing-tables.ts	execute_raw	2

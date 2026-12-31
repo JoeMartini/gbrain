@@ -37,7 +37,7 @@ export const P0_CHECK_NAMES: ReadonlySet<string> = new Set([
   // Data loss or corruption: a write was lost, overwritten or never committed, a deletion Git never held, or a stored row is corrupt.
   'db_ahead_of_git', 'dream_write_deferred', 'git_index_lag', 'jsonb_integrity', 'lost_caller_writes',
   'missing_recorded_files', 'owner_host_stale', 'persistence_terminal_failures', 'persistence_write_stall',
-  'publication_refusals', 'segmented_tiling', 'strict_facts_outside_git', 'sync_overwritten_db_edits', 'sync_rows_behind_checkpoint',
+  'publication_refusals', 'segmented_tiling', 'stored_file_pointers', 'strict_facts_outside_git', 'sync_overwritten_db_edits', 'sync_rows_behind_checkpoint',
   'uncommitted_sync_deletions',
   // Hard outage: the brain cannot connect, migrate, serve, write, sync or run its workers until someone acts.
   'claimed_folder_sync', 'connection', 'rust_saves', 'embed_backfill_stalled', 'embedding_restamp_stalled', 'extract_health', 'global_maintenance_stalled',
@@ -50,7 +50,7 @@ export const P0_CHECK_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 export const HYGIENE_CHECK_NAMES: ReadonlySet<string> = new Set([
-  'rust_embeddings', 'rust_files', 'rust_upkeep',
+  'rust_backup', 'rust_embeddings', 'rust_files', 'rust_upkeep',
   'abandoned_threads', 'access_audience_members', 'access_labelled_only_members', 'access_members_read_lineage',
   'access_owner_reads_restricted', 'access_page_readers_backfill', 'access_pages_read_by_nobody',
   'access_policy_invalid', 'access_policy_pending', 'access_policy_store_mismatch', 'access_policy_widening_held',

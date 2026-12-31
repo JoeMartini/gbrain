@@ -391,7 +391,7 @@ const WRITE_WAIT = 'Only sets how long the reply waits for the commit, as put_pa
 export const STARTER_CALLABLE_PARAMS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   get_page: {
     body: WINDOW, lines: WINDOW, bytes: WINDOW, around_chunk_id: WINDOW, context_lines: WINDOW, cursor: WINDOW, max_bytes: WINDOW,
-    view: WINDOW, outline_from: WINDOW, grep: WINDOW, context: WINDOW,
+    view: WINDOW, outline_from: WINDOW, context: WINDOW,
     grammar_diagnostics: 'The line-grammar findings for the page being read; put_page and capture receipts on starter point at it.',
   },
   edit_page: { within: 'Narrows an edit to the byte range a get_page window hands back as edit_target.', refuse_lowering: REFUSE_LOWERING, wait_ms: WRITE_WAIT },
@@ -455,7 +455,7 @@ export const STARTER_CALLABLE_PARAMS: Readonly<Record<string, Readonly<Record<st
   find_conflicts: { source_id: THIN_SOURCE, limit: 'Caps conflicts returned at 100; it only narrows the view the caller can already read.' },
   entity_timeline: { source_id: THIN_SOURCE, limit: 'Caps events returned at 200; it only narrows the view the caller can already read.' },
   context_pack: {
-    source_id: THIN_SOURCE, prefer_source_id: THIN_SOURCE,
+    source_id: THIN_SOURCE, prefer_source_id: THIN_SOURCE, source_ids: NARROW,
     profile: 'The brain-ops skill names it and gbrain profile on a thin client sends it; it adds only the caller\'s own profile, read at the caller\'s scope.',
   },
   request_tools: {

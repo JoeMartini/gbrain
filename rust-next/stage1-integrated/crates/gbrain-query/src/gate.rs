@@ -97,10 +97,10 @@ impl<'a> Gate<'a> {
         self.snapshot.read_body(self.caller, u64::from(page))
     }
 
-    /// The page's passages by number.
-    pub fn passages(&self, page: u32) -> Result<Vec<String>> {
+    /// One of the page's passages, by number.
+    pub fn passage(&self, page: u32, number: u32) -> Result<Option<String>> {
         self.note(page)?;
-        Ok(self.snapshot.read_chunks(self.caller, u64::from(page))?.into_iter().map(|c| c.text).collect())
+        Ok(self.snapshot.read_chunk(self.caller, u64::from(page), u64::from(number))?.map(|c| c.text))
     }
 
     /// Facts of a page that another one replaced.
@@ -121,17 +121,19 @@ impl<'a> Gate<'a> {
     pub fn unchanged(&self) -> Result<Option<u64>> {
         let now = self.store.snapshot()?;
         let given = self.given.borrow();
-        for (page, saved) in &given.pages {
+        // Without a save since, everything reads as it did.
+        let since = now.applied != self.snapshot.applied;
+        for (page, saved) in given.pages.iter().filter(|_| since) {
             if now.text_saved_at(self.caller, u64::from(*page))? != *saved {
                 return Ok(None);
             }
         }
-        for (page, max, found) in &given.replaced {
+        for (page, max, found) in given.replaced.iter().filter(|_| since) {
             if now.read_replaced(self.caller, u64::from(*page), *max)? != *found {
                 return Ok(None);
             }
         }
-        for (page, found) in &given.superseded {
+        for (page, found) in given.superseded.iter().filter(|_| since) {
             if is_superseded(&now, self.caller, *page)? != *found {
                 return Ok(None);
             }

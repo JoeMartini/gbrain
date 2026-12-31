@@ -24,7 +24,7 @@ export interface Fact {
 }
 interface Recalled { facts: Fact[]; could_be?: Array<{ source_id: string; entity_slug: string }>; no_words?: boolean }
 
-export interface RecallAnswer { answer: Record<string, unknown> & { facts: ReturnType<typeof shown>[] }; notices: string[]; meta?: Record<string, unknown> }
+export interface RecallAnswer { answer: Record<string, unknown> & { facts: ReturnType<typeof shown>[] }; notices: string[]; /** The pages in it, as `query` gives them. */ pages?: QueryAnswer; meta?: Record<string, unknown> }
 
 /** A day or a moment without a zone is in UTC, as the engine reads it. */
 export function iso(text: string | null): string | null {
@@ -121,7 +121,7 @@ export async function runRustNextRecall(config: GBrainConfig, given: Caller, par
     ...(recalled.could_be ? { ambiguous_entity: { candidates: recalled.could_be, suggestion: 'Several people or things are called that. Ask again with the entity_slug of the one you mean as entity, and its source_id.' } } : {}),
     ...(all ? { results: left.map(r => ({
       slug: r.slug, title: r.title, chunk: r.chunk_text, provenance: r.slug, source_id: r.source_id, citation: r.citation,
-      ...(r.effective_date ? { effective_date: r.effective_date } : {}), ...(r.matched_alias ? { matched_alias: r.matched_alias } : {}),
+      ...(r.effective_date && r.effective_date_source !== 'fallback' ? { effective_date: r.effective_date } : {}), ...(r.matched_alias ? { matched_alias: r.matched_alias } : {}),
     })) } : {}),
     ...budget,
   };
@@ -130,7 +130,8 @@ export async function runRustNextRecall(config: GBrainConfig, given: Caller, par
   // Only what is about a page that is still there.
   const there = new Set(left.map(key));
   const facts_of = (all?.meta.saved_facts as Array<{ source_id: string; slug: string }> | undefined)?.filter(f => there.has(`${f.source_id}\n${f.slug}`));
-  return { answer: kept, notices: all ? noticesOf({ ...all, rows: left, meta: { ...all.meta, saved_facts: facts_of, saved_facts_more: undefined } }) : [], ...(all ? { meta: all.meta } : {}) };
+  const found = all && { ...all, rows: left, meta: { ...all.meta, saved_facts: facts_of, saved_facts_more: undefined } };
+  return { answer: kept, notices: found ? noticesOf(found) : [], ...(found ? { pages: found } : {}), ...(all ? { meta: all.meta } : {}) };
 }
 
 /** `gbrain recall`, with the flags that this engine can answer. The others are refused by name. */

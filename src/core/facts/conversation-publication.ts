@@ -100,6 +100,7 @@ import { decideFactWrite, recordFlaggedRow } from '../write-gate-store.ts';
 import { sourceWindowKey, type SourceWindow } from '../page-body/derivations.ts';
 import { bytesToHex, clearWholePageProgress, hexToBytes, hydrateStagedFactRow, isValidStagedSegmentOutput, upsertWholePageDerivationsSafe, validateManagedSegmentsPublication, validateManagedWholePageProgress, WHOLE_PAGE_OCCURRENCE_ID, WHOLE_PAGE_PROGRESS_KIND, wholePageProgressDerivationInput, wholePageStagedDerivationInput, type BudgetCutPage, type ManagedWholePageProgress, type StagedSegmentEntry } from './conversation-page-progress.ts';
 import { findCaptureDuplicate } from './capture-dedup.ts';
+import { pipelined } from '../page-state/transactions.ts';
 import { normalizeSlot } from './slots.ts';
 import { unbackedEntitySql, withdrawalCoversRowSql } from './withdrawal-schema.ts';
 import { CONVERSATION_SLOT_SQL, valueHash } from '../chronicle/ontology.ts';
@@ -115,6 +116,8 @@ export const MAX_GENERATION_ATTEMPTS = 3;
 export const OUTSTANDING_ADMISSION_SHARE = 0.8;
 /** Pages per batch request: at most `pages`, at most `factPages` carrying extracted facts, at most `bytes` of intent. */
 export const DEFAULT_BATCH_CAPS = Object.freeze({ pages: 25, factPages: 10, bytes: 8 * 1024 * 1024 });
+/** Rows per batch request, unless one page alone has more: other writes wait while a batch commits (#11880). */
+const BATCH_FACTS = 100;
 let batchCaps: { pages: number; factPages: number; bytes: number } = { ...DEFAULT_BATCH_CAPS };
 /** Test seam: smaller batch caps (null restores the defaults). Returns the restore function. */
 export function __setConversationBatchCapsForTests(caps: Partial<{ pages: number; factPages: number; bytes: number }> | null): () => void {
@@ -222,7 +225,8 @@ const receiptFix = (requestId: string) => readFix('Reads the conversation facts 
 
 async function readNewestConversationFactId(db: BrainEngine, sourceId: string, slug: string): Promise<number | null> {
   const [base] = await db.executeRaw<{ id: number | string | null }>(
-    `SELECT max(id) AS id FROM facts WHERE source_id=$1 AND source_markdown_slug=$2 AND source LIKE '${CONVERSATION_FACTS_SOURCE_PREFIX}%'`,
+    `SELECT max(id) AS id FROM (SELECT id FROM facts WHERE source_id=$1 AND source_markdown_slug=$2 AND source LIKE '${CONVERSATION_FACTS_SOURCE_PREFIX}%'
+      AND (expired_at IS NULL OR row_num IS NOT NULL) OFFSET 0) page`,
     [sourceId, slug]);
   return base?.id == null ? null : Number(base.id);
 }
@@ -818,15 +822,17 @@ export async function publishConversationFacts(tx: BrainEngine, sourceId: string
     const candidates = priorBlockedFull
       ? (hasActive ? kept.filter(({ row }) => OUTCOME_SOURCES.has(row.source)) : [])
       : (retire || opts.scope === 'window' || segments ? kept : kept.filter(({ row }) => OUTCOME_SOURCES.has(row.source)));
-    for (const entry of candidates) {
-      const { row } = entry;
-      const [prior] = row.dimension && row.value && row.entity_slug ? await tx.executeRaw<{ value_hash: string }>(`SELECT value_hash FROM facts
+    const priors = await pipelined(tx, candidates.map(({ row }) => async () => row.dimension && row.value && row.entity_slug
+      ? (await tx.executeRaw<{ value_hash: string }>(`SELECT value_hash FROM facts
         WHERE source_id=$1 AND entity_slug=$2 AND dimension=$3 AND value_hash IS NOT NULL AND expired_at IS NULL AND superseded_by IS NULL AND ${CONVERSATION_SLOT_SQL}
           AND COALESCE(valid_from, created_at) <= $4::timestamptz ORDER BY COALESCE(valid_from, created_at) DESC, id DESC LIMIT 1`,
-        [sourceId, row.entity_slug, row.dimension, (row.valid_from ? new Date(row.valid_from) : new Date()).toISOString()]) : [];
-      if (OUTCOME_SOURCES.has(row.source) || (prior && prior.value_hash !== valueHash(row.value!)) || !await findCaptureDuplicate(scope, { fact: row.fact, entitySlug: row.entity_slug ?? null,
-        visibility: row.visibility ?? 'private', attributedTo: row.attributed_to ?? null })) published.push(entry);
-      else duplicates++;
+        [sourceId, row.entity_slug, row.dimension, (row.valid_from ? new Date(row.valid_from) : new Date()).toISOString()]))[0]?.value_hash : undefined)) as Array<string | undefined>;
+    const copies = await pipelined(tx, candidates.map(({ row }, i) => async () =>
+      OUTCOME_SOURCES.has(row.source) || (priors[i] !== undefined && priors[i] !== valueHash(row.value!)) ? null
+        : findCaptureDuplicate(scope, { fact: row.fact, entitySlug: row.entity_slug ?? null, visibility: row.visibility ?? 'private', attributedTo: row.attributed_to ?? null })));
+    for (const [i, entry] of candidates.entries()) {
+      if (copies[i]) duplicates++;
+      else published.push(entry);
     }
     return { published, duplicates };
   };
@@ -1451,7 +1457,8 @@ async function enqueueEntry(state: ManagedRunState, entry: ConversationPageEntry
   }
   const bytes = jsonBytes(entry);
   const cap = Math.min(batchCaps.bytes, await conversationIntentByteLimit(m.engine) - 65_536);
-  if (m.batch.length && m.bytes + bytes > cap) await flushManagedBatch(state);
+  const facts = m.batch.reduce((n, held) => n + held.rows.length, entry.rows.length);
+  if (m.batch.length && (m.bytes + bytes > cap || facts > BATCH_FACTS)) await flushManagedBatch(state);
   m.batch.push(entry);
   m.bytes += bytes;
   const factPages = m.batch.filter(e => e.rows.some(fact => !OUTCOME_SOURCES.has(fact.source))).length;

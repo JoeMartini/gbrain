@@ -6,7 +6,6 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
 import { isDeepStrictEqual } from 'node:util';
 import { engineProgram } from '../core/rust-next/program.ts';
 import { columnOf } from '../cli/rust-next/query.ts';
@@ -14,37 +13,47 @@ import { bringBack, type Difference, type There } from '../core/brain-copy/bring
 import { bringAccess } from '../core/brain-copy/bring-access.ts';
 import { writeRows } from '../core/brain-copy/bring-close.ts';
 import { closeForMove, letThrough, markClosed, openAgain, readClosed, type Closed } from '../core/brain-copy/closed.ts';
-import { atOneMoment, readAccess, searchSettingsOf, survey, type Access } from '../core/brain-copy/read-postgres.ts';
+import { Committed, keepRemoteHad, ownFolders, type ReadTo, type Rule } from '../core/brain-copy/own-checkouts.ts';
+import { atOneMoment, numbersOf, readAccess, searchSettingsOf, survey, type Access } from '../core/brain-copy/read-postgres.ts';
+import { aboutLimited, limitedIn } from '../core/brain-copy/limited.ts';
 import { LEFT_OUT, LEFT_OUT_COLUMNS } from '../core/brain-copy/tables.ts';
 import { configDir, effectiveEnvDatabaseUrl, loadConfig, loadConfigFileOnly, saveConfig, toEngineConfig, type GBrainConfig } from '../core/config.ts';
 import type { BrainEngine } from '../core/engine.ts';
+import { readSourceConfig } from '../core/sync-upstream-rewrite.ts';
 import { constructEngine } from '../core/engine-construct.ts';
 import { withEngineScope } from '../core/engine-scope.ts';
 import { LATEST_VERSION } from '../core/migrate.ts';
+import { noteSchemaVersion } from '../core/migrate-pending.ts';
+import { readHonorAliases } from '../core/search/private-visibility.ts';
+import { isPageOfItem, KEPT_CONTACT_PAGES, keptContactPage } from '../core/connectors/owner-labels.ts';
 import { markRendered } from '../core/google/own-text.ts';
-import { getWorktreeBinding } from '../core/persistence/ownership.ts';
+import { parseGoogleSourceConfig } from '../core/google/source-config.ts';
 import { opError, OperationError } from '../core/ops/contract.ts';
 import { sha256 } from '../core/persistence/digest.ts';
 import { spawn, spawnSync } from '../core/spawn.ts';
-import { syncContentDirectory } from '../core/sync-applicability.ts';
-import { broughtByGoogle, linkedGoogle } from '../core/rust-next/google-settings.ts';
+import { broughtByGoogle, configThere, lacksHere, linkedGoogle, refusedHere } from '../core/rust-next/google-settings.ts';
 import { isRustNext } from '../core/rust-next/kind.ts';
 import { givenSettings, readSetting, SEARCH_SETTINGS, withSettings } from '../core/rust-next/search-settings.ts';
-import { copyBrain, reason, report } from './engine-copy.ts';
+import { BringOver } from './engine-bring-over.ts';
+import { linesOf, reason, report } from './engine-copy.ts';
 
 const ABOUT = 'This brain is on the opt-in Rust engine now. The old one is still there, as it was, and takes no saves. To go back with all that you save from now on, run gbrain engine back.';
 const HELP = [
-  'Usage: gbrain engine move --to <folder> [--leave-out <kinds>] [--json]',
+  'Usage: gbrain engine move --to <folder> [--where-different page|file] [--limited-as-private] [--leave-out <kinds>] [--json]',
   '       gbrain engine back [--only-if-same | --discard] [--json]',
   '',
   'move copies this brain into a new folder of the opt-in Rust engine, compares both row by row, and changes config.json so that gbrain uses the new one.',
-  'Nothing can be saved while it runs. The old brain isn\'t changed. It stays closed for saves, so that nobody goes on writing into both.',
+  'Everybody can go on saving while it copies. At the end it closes the old brain for saves, brings over what was saved meanwhile, and leaves it closed, so that nobody goes on writing into both.',
+  'A source whose notes are in a Git repository of your own stays in it, on the same branch. The Rust engine commits each save there, and pushes only if this brain did.',
+  'Every file of such a source has to be committed and synced first. Where a page and its file say different things, --where-different says for all of them whether the page counts or the file.',
   'It refuses what the Rust engine can\'t hold, and names it. To move the rest, name those kinds with --leave-out, separated by commas. The old brain keeps them.',
+  'The Rust engine knows open pages and private ones, nothing between. If pages, folders or members of this brain are limited to certain readers, it first says how many pages and which readers that is about, and moves nothing.',
+  'With --limited-as-private those pages, and what is saved in those folders, are private on the Rust engine, for you and your own agents. back gives them their readers and rules again.',
   '',
   'back brings what was saved on the Rust engine into the old brain: new, changed, moved, deleted and purged pages, private marks and facts. Then it compares, and gbrain uses the old brain again.',
   'What the old brain can\'t take, or has otherwise, is held: named line by line, with the text it has on the Rust engine in ~/.gbrain/moved-back. You decide what becomes of it.',
   '--only-if-same stays on the Rust engine if anything would be held.',
-  '--discard opens the old brain without what was saved on the Rust engine. Its folder stays. It is refused once back has begun, as long as that folder is there.',
+  '--discard opens the old brain without what was saved on the Rust engine. Its folder stays, and so does what it committed to repositories of yours. It is refused once back has begun, as long as that folder is there.',
   '',
   'If either is stopped, run it again. The program gbrain-engine is fetched if it isn\'t here yet. To use one of your own, set GBRAIN_RUST_NEXT_BIN, or rust_next_bin in config.json, to its absolute path.',
   'Exit codes: 0 done, 1 not done, and the brain you had is the one in use, 2 usage error.',
@@ -54,9 +63,9 @@ const PAGES_AT_ONCE = 500;
 
 export interface EngineMoveDeps { open?: (config: GBrainConfig) => Promise<BrainEngine>; out?: (line: string) => void; err?: (line: string) => void }
 /** What config.json said about the old brain, and about searching (rust-next/search-settings.ts), which the old brain has in its own table too. */
-type MovedFrom = Pick<GBrainConfig, 'engine' | 'database_url' | 'database_path'> & { settings?: Record<string, unknown> };
+type MovedFrom = Pick<GBrainConfig, 'engine' | 'database_url' | 'database_path'> & { settings?: Record<string, unknown>; /** Its Google sources. */ google?: string[] };
 type Moved = GBrainConfig & { rust_next_bin?: string; moved_from?: MovedFrom };
-interface Options { to?: string; leaveOut: string[]; json: boolean; onlyIfSame: boolean; discard: boolean }
+interface Options { to?: string; limitedAsPrivate: boolean; different?: Rule; leaveOut: string[]; json: boolean; onlyIfSame: boolean; discard: boolean }
 
 async function openBrain(config: GBrainConfig): Promise<BrainEngine> {
   const engine = await constructEngine(toEngineConfig(config));
@@ -69,12 +78,14 @@ export async function runEngineMove(command: 'move' | 'back', args: string[], de
   const out = deps.out ?? ((l: string) => console.log(l));
   const err = deps.err ?? ((l: string) => console.error(l));
   if (args.includes('--help') || args.includes('-h')) { out(HELP); return 0; }
-  const asked: Options = { leaveOut: [], json: false, onlyIfSame: false, discard: false };
+  const asked: Options = { leaveOut: [], limitedAsPrivate: false, json: false, onlyIfSame: false, discard: false };
   for (let i = 0; i < args.length; i++) {
     const flag = args[i]!;
     if (flag === '--json') asked.json = true;
     else if (command === 'move' && flag === '--to') asked.to = args[++i];
     else if (command === 'move' && flag === '--leave-out') asked.leaveOut = (args[++i] ?? '').split(',').map(k => k.trim()).filter(Boolean);
+    else if (command === 'move' && flag === '--limited-as-private') asked.limitedAsPrivate = true;
+    else if (command === 'move' && flag === '--where-different' && ['page', 'file'].includes(args[i + 1] ?? '')) asked.different = args[++i] as Rule;
     else if (command === 'back' && flag === '--only-if-same') asked.onlyIfSame = true;
     else if (command === 'back' && flag === '--discard') asked.discard = true;
     else { err(`engine ${command}: unknown argument ${flag}.\n\n${HELP}`); return 2; }
@@ -88,13 +99,13 @@ export async function runEngineMove(command: 'move' | 'back', args: string[], de
     return command === 'move' ? await over(file, resolve(asked.to!), asked, deps, say, out) : await back(file, asked, deps, say, out);
   } catch (e) {
     if (!(e instanceof OperationError)) throw e;
-    if (asked.json) out(JSON.stringify({ ok: false, error: e.toJSON() }));
+    if (asked.json) out(JSON.stringify({ ok: false, ...('limited' in e ? { limited: e.limited } : {}), error: e.toJSON() }));
     else { err(e.message); if (e.suggestion) err(e.suggestion); }
     return 1;
   }
 }
 
-async function over(file: Moved, dir: string, { leaveOut, json }: Options, deps: EngineMoveDeps, say: (line: string) => void, out: (line: string) => void): Promise<number> {
+async function over(file: Moved, dir: string, { leaveOut, limitedAsPrivate, different, json }: Options, deps: EngineMoveDeps, say: (line: string) => void, out: (line: string) => void): Promise<number> {
   if (isUs(file, dir) && file.moved_from) {
     out(json ? JSON.stringify({ ok: true, about: ABOUT, moved_to: dir }) : `The brain was moved to ${dir} already. ${ABOUT}`);
     return 0;
@@ -112,29 +123,35 @@ async function over(file: Moved, dir: string, { leaveOut, json }: Options, deps:
 
   const engine = await (deps.open ?? openBrain)(config);
   try {
-    const google = (await engine.executeRaw<{ id: string }>("SELECT id FROM sources WHERE config->>'kind' = 'google' AND archived IS NOT TRUE ORDER BY id")).map(r => r.id);
+    const google = (await engine.executeRaw<{ id: string; config: unknown }>("SELECT id, config FROM sources WHERE config->>'kind' = 'google' AND archived IS NOT TRUE ORDER BY id"));
+    if (google.length) next.moved_from!.google = google.map(g => g.id);
     let closed = await readClosed(engine);
     if (closed && closed.to !== dir) throw opError('config_error', `A move of this brain to ${closed.to} was begun before.`, `Go on with gbrain engine move --to ${closed.to}, or open the brain again with gbrain engine back.`);
     if (closed?.state === 'returning') throw opError('config_error', 'This brain is on its way back from the Rust engine.', 'Run gbrain engine back again first.');
     if (closed?.state !== 'moved') {
-      await engine.transaction(tx => withEngineScope(tx, async () => { await atOneMoment(tx); await survey(tx, columnOf, leaveOut); }), { readOnly: true });
-      const checkouts = await engine.executeRaw<{ id: string; path: string }>(`SELECT id, local_path AS path FROM sources WHERE local_path IS NOT NULL
-        UNION ALL SELECT key, value FROM config WHERE key = 'sync.repo_path' AND value <> '' ORDER BY 1`);
-      const owned = new Map<string, string>();
-      // A Google source has only what gbrain itself wrote there, and the way back writes it again.
-      const isGoogles = async (c: { id: string; path: string }) => google.includes(c.id) && !existsSync(join(c.path, '.git')) && (await getWorktreeBinding(engine, c.id))?.local_path != null;
-      for (const c of checkouts) if (await isGoogles(c) || (await syncContentDirectory(engine, { sourceId: c.id, repoPath: c.path }))) owned.set(c.path, c.id);
-      const theirs = checkouts.filter(c => !owned.has(c.path));
-      if (theirs.length) {
-        throw opError('config_error', `Sources of this brain have files in a folder of their own, which can't be moved yet: ${theirs.map(c => `${c.id} (${c.path})`).join(', ')}.`, 'Stay on this engine for now. gbrain engine copy makes a copy to try. Nothing was changed.');
+      const limited = await lookAtLimits(engine);
+      if (limited && !limitedAsPrivate) {
+        throw Object.assign(opError('invalid_params', `${aboutLimited(limited).join('\n')}\nNothing was moved, because that is for you to decide.`, 'To move the brain so, run the same command with --limited-as-private.'), { limited });
+      }
+      if (limited) aboutLimited(limited).forEach(l => say(l));
+      // One that was closed when the command was stopped has another copy to wait for.
+      if (closed) await openAgain(engine);
+      const rounds = new BringOver(engine, bin, dir, leaveOut, different, say, limitedAsPrivate);
+      const about = { moved_to: dir, ...(limited ? { limited } : {}), ...(google.length ? { google_sources: google.map(g => g.id) } : {}) };
+      say(`Copying the brain.${config.engine === 'postgres' ? ' Everybody can go on saving.' : ''}`);
+      const other = await rounds.open();
+      if (other) {
+        report(other, json, out, 'Comparison done.', about);
+        say('The brain wasn\'t moved. It takes saves, as before.');
+        return 1;
       }
       say('Closing the brain for saves.');
       const began = Date.now();
       closed = await closeForMove(engine, dir, config);
       let same = false;
       try {
-        const all = await copyBrain(engine, bin, dir, leaveOut, say);
-        same = report(all, json, out, 'Comparison done.', { moved_to: dir, ...(google.length ? { google_sources: google } : {}) });
+        const all = await rounds.end();
+        same = report(all, json, out, 'Comparison done.', about);
         if (same) await markClosed(engine, closed = { ...closed, state: 'moved', of: all.seen.from });
       } finally {
         if (closed.state !== 'moved') await openAgain(engine);
@@ -146,15 +163,29 @@ async function over(file: Moved, dir: string, { leaveOut, json }: Options, deps:
       saveConfig(await takeSettings(engine, next, say));
       say(`The brain was closed for saves for ${((Date.now() - began) / 1000).toFixed(1)} seconds.`);
     } else saveConfig(await takeSettings(engine, next, say));
+    BringOver.forget(dir);
     if (json) return 0;
     out(ABOUT);
     out('Restart every gbrain serve and every agent that has this brain open. Until then they read the old one, and it tells them why it saves nothing.');
-    for (const id of google) out(`${id} gets no new mail, contacts or events until you run gbrain sources add ${id} --kind google. It goes on where the old brain stopped.`);
+    for (const { id, config: there } of google) {
+      const lacks = lacksHere(parseGoogleSourceConfig(configThere(there), ''));
+      out(lacks ? `${id}: ${refusedHere(id, lacks)}.` : `${id} gets no new mail, contacts or events until you run gbrain sources add ${id} --kind google. It goes on where the old brain stopped.`);
+    }
+    out('New chats are saved once you run gbrain transcripts archive on.');
     return 0;
   } finally {
     await engine.disconnect().catch(() => undefined);
   }
 }
+
+/** What only certain readers read in this brain. One with another schema version is refused later, by its own words. */
+const lookAtLimits = (engine: BrainEngine) => engine.transaction(tx => withEngineScope(tx, async () => {
+  await atOneMoment(tx);
+  if (Number(await tx.getConfig('version')) !== LATEST_VERSION) return null;
+  noteSchemaVersion(tx, LATEST_VERSION);
+  await readHonorAliases(tx);
+  return limitedIn(tx);
+}), { readOnly: true });
 
 /** The new brain searches as the old one does, with the reranker that was turned off still off. */
 async function takeSettings(engine: BrainEngine, next: Moved, say: (line: string) => void): Promise<Moved> {
@@ -191,7 +222,7 @@ async function talk(bin: string, dir: string): Promise<Talk> {
     child.stdin.on('error', () => undefined);
     const exit = new Promise<number | null>((done, reject) => { child.once('close', done); child.once('error', reject); });
     exit.catch(() => undefined);
-    const said = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const said = linesOf(child.stdout);
     const next = async () => { const line = await said.next(); return line.done ? null : JSON.parse(line.value) as Record<string, unknown>; };
     const failed = async () => {
       const code = await exit.catch((e: Error) => { errors = e.message; return null; });
@@ -220,7 +251,7 @@ async function talk(bin: string, dir: string): Promise<Talk> {
 
 async function back(file: Moved, { json, onlyIfSame, discard }: Options, deps: EngineMoveDeps, say: (line: string) => void, out: (line: string) => void): Promise<number> {
   const { moved_from: before, ...rest } = file;
-  const { settings, ...from } = before ?? {} as Partial<MovedFrom>;
+  const { settings, google: _google, ...from } = before ?? {} as Partial<MovedFrom>;
   if (isRustNext(file) && !before) throw opError('config_error', 'config.json doesn\'t say which brain this one was moved from.', 'Only a brain that gbrain engine move moved can go back.');
   const old: Moved = before ? { ...withSettings(rest, settings ?? {}), database_url: undefined, database_path: undefined, ...from } : file;
   const engine = await (deps.open ?? openBrain)(old);
@@ -242,10 +273,13 @@ async function back(file: Moved, { json, onlyIfSame, discard }: Options, deps: E
     if (discard) {
       const isMixed = closed?.state === 'returning';
       if (isMixed && existsSync(dir)) throw opError('config_error', 'gbrain engine back had begun before, so the old brain has part of what was saved on the Rust engine, and pages that were purged there are gone from it.', `Run gbrain engine back again to finish it: ${dir} has everything. If that folder can't be read any more, give it another name first.`);
+      const inUse = (await ownFolders(engine)).size > 0;
       await openAgain(engine);
+      await keepRemoteHad(engine);
       return done({ discarded: dir, ...(isMixed ? { partly_brought_back: true } : {}) }, [isMixed
         ? 'This brain is in use again. gbrain engine back had begun before, so it has some of what was saved on the Rust engine, and nobody checked which.'
-        : `This brain is in use again, without what was saved on the Rust engine. That is still in ${dir}.`]);
+        : `This brain is in use again, without what was saved on the Rust engine. That is still in ${dir}.`,
+      ...(inUse ? ['What it committed to your own repositories stays there, and the next gbrain sync reads it. To go on without it, take those commits back with git revert first.'] : [])]);
     }
     session = await talk(await engineProgram(file), dir);
     if (session.first.moved_back !== true) {
@@ -257,6 +291,7 @@ async function back(file: Moved, { json, onlyIfSame, discard }: Options, deps: E
       await session.ask({ done: {} });
     }
     if (isRustNext(file)) await returnSettings(engine, file);
+    await keepRemoteHad(engine);
     await openAgain(engine);
     return done({ brought_back: counts }, [Array.isArray(counts.held) ? `What was saved on the Rust engine is in this brain, except for the ${counts.held.length} things named above, and it is in use again.` : 'Everything that was saved on the Rust engine is in this brain, and it is in use again.', 'Restart every gbrain serve and every agent. gbrain embed --stale makes the changed pages findable by meaning.']);
   } finally {
@@ -265,7 +300,7 @@ async function back(file: Moved, { json, onlyIfSame, discard }: Options, deps: E
   }
 }
 
-/** What the old brain has to know before it reads from Google again: which pages came from there meanwhile and nobody has changed since, or else their text would count as somebody's notes, and which items were purged, as it reads all that has changed since the move. */
+/** What the old brain has to know before it reads from Google again: which pages came from there meanwhile and nobody has changed since, or else their text would count as somebody's notes, which are a contact's under another name, and which items were purged, as it reads all that has changed since the move. */
 async function tellGoogles(engine: BrainEngine, dir: string, session: Talk, there: There, held: ReadonlySet<string>): Promise<void> {
   const google = new Map(linkedGoogle(dir).map(({ id }) => [id, broughtByGoogle(dir, id)]));
   if (!google.size) return;
@@ -279,8 +314,23 @@ async function tellGoogles(engine: BrainEngine, dir: string, session: Talk, ther
     const some = marks.slice(at, at + PAGES_AT_ONCE), are = (await session.ask({ purged: { source, hashes: some.map(m => m.mark) } })).purged as boolean[];
     purges.push(...some.filter((_, i) => are[i]).map(m => ({ source, ...m })));
   }
+  /** A contact's page keeps its name there when Google changes the contact's, so nothing else says later that it's the contact's once somebody wrote on it. */
+  const kept = new Map<string, string[]>();
+  for (const [source, { contacts }] of google) {
+    const config = await readSourceConfig(engine, source), { contactsDir } = parseGoogleSourceConfig(config, '');
+    const slugs = [...new Set(contacts.map(c => c.slug))], isWritten = new Map(contacts.map(c => [`${c.slug}\n${c.id}`, c.isWritten])), pagesThere = new Set((config[KEPT_CONTACT_PAGES] as string[] | undefined) ?? []), had = pagesThere.size;
+    for (let at = 0; at < slugs.length; at += PAGES_AT_ONCE) {
+      const some = await engine.executeRaw<{ slug: string; type: string; title: string; frontmatter: Record<string, unknown>; deleted: boolean }>('SELECT slug, type, title, frontmatter, deleted_at IS NOT NULL AS deleted FROM pages WHERE source_id = $1 AND slug = ANY($2::text[])', [source, slugs.slice(at, at + PAGES_AT_ONCE)]);
+      for (const page of some) {
+        const id = String(page.frontmatter.google_contact_id), written = isWritten.get(`${page.slug}\n${id}`);
+        if (written !== undefined && (written || page.deleted) && !isPageOfItem({ ...page, text: false }, { google_contact_id: id }, contactsDir)) pagesThere.add(keptContactPage(page.slug, id));
+      }
+    }
+    if (pagesThere.size > had) kept.set(source, [...pagesThere]);
+  }
   // A mark without a purge of its own would keep out every item of that name.
   await writeRows(engine, async tx => {
+    for (const [source, are] of kept) await tx.updateSourceConfig(source, { [KEPT_CONTACT_PAGES]: are });
     for (const { source, slug } of pages) await markRendered(tx, 'google', source, slug);
     for (const { source, slug, mark } of purges) await tx.executeRaw('INSERT INTO page_purges (source_id, content_hash, slug, request_id) SELECT $1, $2, $3, gen_random_uuid() WHERE EXISTS (SELECT 1 FROM sources WHERE id = $1) ON CONFLICT DO NOTHING', [source, mark, slug]);
   });
@@ -295,7 +345,7 @@ async function bring(engine: BrainEngine, config: GBrainConfig, closed: Closed, 
   const kinds = [...Object.keys(LEFT_OUT), ...Object.keys(LEFT_OUT_COLUMNS)];
   const look = () => engine.transaction(tx => withEngineScope(tx, async () => {
     await atOneMoment(tx);
-    const all = await survey(tx, columnOf, kinds);
+    const all = await survey(tx, columnOf, kinds, of.limited_as_private === true);
     return [all, await readAccess(tx, all)] as const;
   }), { readOnly: true });
   const [seen] = await look();
@@ -316,7 +366,7 @@ async function bring(engine: BrainEngine, config: GBrainConfig, closed: Closed, 
     return path;
   };
   const notes = await bringAccess(engine, session.first.access as Access, async () => (await look())[1]);
-  const { differences: found, ...counts } = await bringBack(engine, config, { ...seen, highestPage: Number(of.pages), factsAfter: Number(of.pages) }, of, closed.since, there, keep, say);
+  const { differences: found, ...counts } = await bringBack(engine, config, { ...seen, ...numbersOf(of) }, of, closed.since, there, await Committed.of(engine, session.first.git as ReadTo), keep, say);
   const differences = [...notes, ...found];
   const stops = differences.filter(d => d.what === 'lost' || (d.what === 'held' && onlyIfSame));
   const lines = (some: Difference[]) => some.map(d => `  ${d.name}: ${d.how}`);

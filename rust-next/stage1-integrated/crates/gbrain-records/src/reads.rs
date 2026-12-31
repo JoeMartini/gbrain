@@ -9,6 +9,7 @@ use crate::load::{FOUND, is_as_copied};
 use crate::rows::{Body, Chunk, Fact, Kept, Link, Page, Take, TimelineEntry, Version};
 use crate::saved::{Saved, State};
 use crate::store::{Called, ReadTables, Reader, Result, Snapshot};
+use gbrain_contract::side_by_side;
 use serde::Deserialize;
 use serde_json::Value;
 use std::cell::RefCell;
@@ -89,6 +90,9 @@ pub struct Remembered {
     /// The one that replaced it, if he may read that.
     pub by: Option<(u64, Fact)>,
 }
+
+/// So many links are read one after another.
+const LINKS: usize = 512;
 
 /// One caller looking at one snapshot.
 struct Look<'a> {
@@ -375,6 +379,13 @@ impl Snapshot<'_> {
         })
     }
     pub fn read_chunks(&self, caller: &Caller, id: u64) -> Result<Vec<Chunk>> {
+        self.chunks(caller, id, || Ok(self.reader.children::<Chunk>(id)?.into_iter().map(|(_, c)| c).collect()))
+    }
+    /// One of them, by its place from 0. A long chat has thousands.
+    pub fn read_chunk(&self, caller: &Caller, id: u64, place: u64) -> Result<Option<Chunk>> {
+        Ok(self.chunks(caller, id, || Ok(self.reader.get::<Chunk>(id, place)?.into_iter().collect()))?.pop())
+    }
+    fn chunks(&self, caller: &Caller, id: u64, read: impl Fn() -> Result<Vec<Chunk>>) -> Result<Vec<Chunk>> {
         self.looking(caller, |look| {
             if !look.page(id)? {
                 return Ok(Vec::new());
@@ -384,8 +395,7 @@ impl Snapshot<'_> {
             if !look.access.may_read(&look.rights, &was.source, was.private) {
                 return Ok(Vec::new());
             }
-            let all = self.reader.children::<Chunk>(id)?.into_iter();
-            all.map(|(_, c)| look.give(c)).collect()
+            read()?.into_iter().map(|c| look.give(c)).collect()
         })
     }
     /// The texts a page had before. One that was private then is for whoever owns the page, also if that is open today.
@@ -529,12 +539,28 @@ impl Snapshot<'_> {
                     all
                 }
             };
-            for (from, id) in ends {
-                if let Some(l) = look.link(from, id)?
-                    && (way == Way::From || l.to == page)
-                    && (kinds.is_empty() || kinds.contains(&&*l.kind))
-                    && !out.add((from, l), max)
-                {
+            let read = |look: &Look, some: &[(u64, u64)]| -> Result<Vec<(u64, Link)>> {
+                let mut all = Vec::new();
+                for &(from, id) in some {
+                    // Most are of another kind, and one look says so.
+                    if !kinds.is_empty() && self.reader.get::<Link>(from, id)?.is_none_or(|l| !kinds.contains(&&*l.kind)) {
+                        continue;
+                    }
+                    all.extend(look.link(from, id)?.filter(|l| way == Way::From || l.to == page).map(|l| (from, l)));
+                }
+                Ok(all)
+            };
+            let Look { then, now, access, ref rights, .. } = *look;
+            // For another thread.
+            let anew = || Look { then, now, access, rights: rights.clone(), known: RefCell::default() };
+            // Each lies with the page it starts at, so those of a page that very many link to lie all over the disk.
+            for some in ends.chunks(LINKS * 64) {
+                let found = if some.len() <= LINKS {
+                    vec![read(look, some)?]
+                } else {
+                    side_by_side(some.len().div_ceil(LINKS), |n| read(&anew(), &some[n * LINKS..some.len().min((n + 1) * LINKS)]))?
+                };
+                if !found.into_iter().flatten().all(|l| out.add(l, max)) {
                     break;
                 }
             }

@@ -165,6 +165,8 @@ const MARK_RE = /<REDACTED:([A-Za-z0-9_.-]+)>/g;
 export const holdsContextMarks = (messages: readonly TranscriptMessage[]) => messages.some(m => [...m.text.matchAll(MARK_RE)].some(mark => namedByContext(mark[1]!)));
 /** Equal text this long, in one turn or in several in a row, is the same also where no time proves it. */
 const TELLING_CHARS = 20;
+/** Whether the start of a message tells which one it is. A login's mark says nothing of its words. */
+const tells = (shown: string) => shown.replaceAll(USER_MARK, '').length >= TELLING_CHARS;
 /** Above this many comparisons a stretch is lined up by its next equal turn only. */
 const MAX_CELLS = 4_000_000;
 /** A message shorter than this was never cut into continuation blocks. */
@@ -505,15 +507,14 @@ function merge(saved: readonly SavedTurn[], messages: readonly TranscriptMessage
   let i = 0;
   let j = 0;
   for (const [pi, pj] of [...pairs, [saved.length, messages.length] as [number, number]]) {
-    const follows = i;
     const missing: number[] = [];
     for (; i < pi; i++) if (!takenBack(i)) missing.push(i);
-    // A message still being written was saved with its text so far.
+    // A message still being written was saved with its text so far. It keeps its time; one of another time, or without one, is another message.
     const at = missing[missing.length - 1];
     const next = j < pj ? now[j]! : undefined;
     if (at !== undefined && next && old[at]!.label === next.label && old[at]!.key && next.key.startsWith(old[at]!.key)) {
-      const [last, sameMinute] = [at === saved.length - 1, !dated || old[at]!.minute === next.minute];
-      if (old[at]!.chars >= TELLING_CHARS && ((sameMinute && (last || missing.length === 1)) || (last && at === follows))) {
+      const sameMinute = dated && !next.free && old[at]!.minute === next.minute;
+      if (old[at]!.chars >= TELLING_CHARS && sameMinute && (at === saved.length - 1 || missing.length === 1)) {
         for (const k of missing.slice(0, -1)) out.entries.push({ turn: saved[k]! });
         out.kept += missing.length - 1;
         out.added--;
@@ -671,15 +672,8 @@ const openMarks = (saved: readonly SavedTurn[], explains: Explains) => {
   return [...open].some(i => saved[i]!.text.includes(USER_MARK)) ? open : undefined;
 };
 
-/**
- * Whether the page hides a login that a message the chat no longer has gave away, and gbrain has no record of it: on a page
- * of an earlier version, which masked every address, or in a brain that was built again. Which of the addresses it was can't
- * be told then. Only a message counts that would hide the login elsewhere if the chat still had it: `reset the password of
- * ADDRESS?` does not.
- */
-export function hasLostLogin(saved: readonly SavedTurn[], messages: readonly TranscriptMessage[], dated: boolean, explains: Explains, above = ''): boolean {
-  const open = openMarks(saved, explains);
-  if (!open) return false;
+/** Per turn of the page: whether the file has no message that reads the same. `byKey`: the words of the file's messages. */
+export function goneFrom(saved: readonly SavedTurn[], messages: readonly TranscriptMessage[], dated: boolean): { gone: boolean[]; byKey: ReadonlyMap<string, number[]>; keys: string[] } {
   const file = messages.map(m => ({ label: speakerLabel(m), minute: m.timestamp && dated ? minuteOf(m.timestamp) : undefined, key: stripped(shownBefore(pageText(m.text))), text: shownBefore(pageText(m.text)), long: longerThanAPart(m.text) }));
   const keys = saved.map(turn => stripped(shownBefore(turn.text)));
   // A secret that only another message named can stand in the clear in the file now, but may not be one of the addresses.
@@ -692,7 +686,7 @@ export function hasLostLogin(saved: readonly SavedTurn[], messages: readonly Tra
     let shown = '';
     for (let from = i; from >= 0 && saved[from]!.label === turn.label && saved[from]!.timestamp === turn.timestamp && (from === i || message.long); from--) {
       shown = keys[from]! + shown;
-      if (shown === message.key || (last && shown.length >= TELLING_CHARS && message.key.startsWith(shown)) || (shown.replaceAll(USER_MARK, '').includes('<REDACTED:') && (message.long ? fills(fillWhole(shown, message.key), message.key) : fills(fillWords(shownBefore(turn.text), message.text), message.text)))) return from;
+      if (shown === message.key || (last && tells(shown) && message.key.startsWith(shown)) || (shown.replaceAll(USER_MARK, '').includes('<REDACTED:') && (message.long ? fills(fillWhole(shown, message.key), message.key) : fills(fillWords(shownBefore(turn.text), message.text), message.text)))) return from;
       if (shown.length > message.key.length && !shown.replaceAll(USER_MARK, '').includes('<REDACTED:')) break;
     }
     return -1;
@@ -710,6 +704,19 @@ export function hasLostLogin(saved: readonly SavedTurn[], messages: readonly Tra
     [left, i] = [at, from];
     break;
   }
+  return { gone, byKey, keys };
+}
+
+/**
+ * Whether the page hides a login that a message the chat no longer has gave away, and gbrain has no record of it: on a page
+ * of an earlier version, which masked every address, or in a brain that was built again. Which of the addresses it was can't
+ * be told then. Only a message counts that would hide the login elsewhere if the chat still had it: `reset the password of
+ * ADDRESS?` does not. Never asked of a chat with a complete record (known-secrets.ts).
+ */
+export function hasLostLogin(saved: readonly SavedTurn[], messages: readonly TranscriptMessage[], dated: boolean, explains: Explains, above = ''): boolean {
+  const open = openMarks(saved, explains);
+  if (!open) return false;
+  const { gone, byKey, keys } = goneFrom(saved, messages, dated);
   return saved.some(({ text }, i) => {
     // Known, and by itself: no message of the file reads the same now.
     if (!open.has(i) && !byKey.has(keys[i]!)) return false;
@@ -730,11 +737,15 @@ export function asBefore(redacted: RedactedSession, saved: readonly SavedTurn[],
     // The page gives a message without a time the one before it.
     const turns = new Set(saved.flatMap((turn, i) => (turn.text.includes(USER_MARK) ? [` ${keys[i]}`, ...(place.dated ? [`${minuteOf(turn.timestamp)} ${keys[i]}`] : [])] : [])));
     const whole = keys.join('');
+    // The page's last message can have grown since: it was saved with its text so far.
+    const last = saved.at(-1);
+    const start = last?.text.includes(USER_MARK) && tells(keys.at(-1)!) ? `${place.dated ? minuteOf(last.timestamp) : ''} ${keys.at(-1)}` : undefined;
     const again = (m: TranscriptMessage) => {
       const text = masked(m.text);
       if (text === m.text) return m;
       const key = stripped(shownBefore(pageText(m.text)));
-      return turns.has(`${place.dated && m.timestamp ? minuteOf(m.timestamp) : ''} ${key}`) || (longerThanAPart(m.text) && whole.includes(key)) ? { ...m, text } : m;
+      const now = `${place.dated && m.timestamp ? minuteOf(m.timestamp) : ''} ${key}`;
+      return turns.has(now) || (start !== undefined && now.startsWith(start)) || (longerThanAPart(m.text) && whole.includes(key)) ? { ...m, text } : m;
     };
     return { ...redacted, session: { meta, messages: messages.map(again) } };
   }

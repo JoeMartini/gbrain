@@ -307,6 +307,10 @@
       },
       {
         "category": "ops",
+        "name": "rust_backup"
+      },
+      {
+        "category": "ops",
         "name": "connection"
       },
       {
@@ -1324,6 +1328,10 @@
       {
         "category": "brain",
         "name": "missing_recorded_files"
+      },
+      {
+        "category": "brain",
+        "name": "stored_file_pointers"
       },
       {
         "category": "brain",

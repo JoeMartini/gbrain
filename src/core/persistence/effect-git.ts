@@ -19,6 +19,7 @@ import { obeyCommitHook, obeyPrePush } from '../git/user-hooks.ts';
 import { supersededBy } from './import-deferral.ts';
 import { rangeSecretRefusal, scanRange } from '../git/range-secret-scan.ts';
 import { pushableHead } from '../git/commit-ledger.ts';
+import { askAsync, clearUpstreamReplaced, noteUpstream, pushesElsewhere, refuseReplaced, upstreamHeld, upstreamReplaced } from '../git/upstream-history.ts';
 import { onPushMode } from '../git/redact-unpushed.ts';
 import { BACKGROUND_BUDGET_FACTOR, backgroundPublish, clearBackgroundPublish, overBudget, startBackgroundPublish } from '../git/background-publish.ts';
 
@@ -985,17 +986,27 @@ export async function pushGitRoot(root: string, signal?: AbortSignal, scanBudget
     if (listed.code !== 0) throw unavailable();
     const tip = listed.stdout.split('\n').map(line => line.split('\t')).find(([, name]) => name === ref)?.[0] ?? '';
     if (redact) fromBackground = settleBackground(root, tip);
+    const upstream = { root, branch: branch.stdout.trim(), remote: remote.stdout.trim(), mergeRef: ref, trackingRef: `refs/remotes/${remote.stdout.trim()}/${short}` };
+    const ask = (args: string[]) => git(session, args);
     if (!tip || (await git(session, ['merge-base', '--is-ancestor', tip, sha])).code === 0) {
       const scan = scanRange(root, tip, sha, scanBudgetMs);
       if (!scan.timed_out) {
         const refusal = rangeSecretRefusal(root, tip, sha, scan);
         if (refusal && (refusal.code !== 'publish_secret_found' || onPushMode() !== 'redact')) throw heldSecret(root, refusal);
-        if (!refusal) {
+        const replaced = await askAsync(upstreamReplaced(tip || null, sha, await askAsync(upstreamHeld(upstream.trackingRef, upstream.remote), ask)), ask);
+        // A shallow clone may only lack the history; the shared publish fetches it and looks again.
+        if (replaced && (!tip || (await ask(['rev-parse', '--is-shallow-repository'])).stdout.trim() !== 'true')) throw heldReplaced(refuseReplaced(upstream, replaced));
+        if (!refusal && !replaced) {
+          if (tip) await askAsync(noteUpstream(upstream.trackingRef, tip), ask);
           signal?.throwIfAborted();
           await obeyPrePush(root, { remote: remote.stdout.trim(), branch: branch.stdout.trim(), sha, ref, tip }, signal)
             .catch(error => { throw heldHook(root, error); });
           const push = await git(session, ['push', '--no-follow-tags', '--recurse-submodules=no', `--force-with-lease=${ref}:${tip}`, '--', remote.stdout.trim(), `${sha}:${ref}`]);
-          if (push.code === 0) return { push: 'committed' } as const;
+          if (push.code === 0) {
+            if (!await askAsync(pushesElsewhere(upstream.remote), ask)) await askAsync(noteUpstream(upstream.trackingRef, sha), ask);
+            clearUpstreamReplaced(root);
+            return { push: 'committed' } as const;
+          }
           if (!NON_FAST_FORWARD.test(push.stderr) && !STALE_LEASE.test(push.stderr)) throw unavailable();
         }
       } else if (!tip) throw heldSecret(root, opError('publish_scan_unreadable',
@@ -1075,7 +1086,7 @@ async function publishKeepingCheckout(root: string, signal?: AbortSignal, head?:
     }
     const error = opError(doc.code as Parameters<typeof opError>[0], doc.message, typeof doc.suggestion === 'string' ? doc.suggestion : '',
       { ...(typeof doc.detail === 'string' ? { detail: doc.detail } : {}), ...(doc.fix ? { fix: doc.fix as Action } : {}), retryable: doc.retryable === true });
-    throw error.code === 'git_hook_refused' ? heldHook(root, error) : error.code === 'integrate_conflict' ? heldConflict(root, error) : error.code === 'publish_secret_found' || error.code === 'publish_scan_unreadable' ? heldSecret(root, error) : error;
+    throw error.code === 'git_hook_refused' ? heldHook(root, error) : error.code === 'integrate_conflict' ? heldConflict(root, error) : error.code === 'publish_secret_found' || error.code === 'publish_scan_unreadable' ? heldSecret(root, error) : error.code === 'upstream_rewritten' ? heldReplaced(error) : error;
   }
   throw opError('push_unconfirmed', 'The canonical commit is durable locally; its push will retry.',
     `The remote branch moved and the keep-checkout publish did not report a push (${child.error ? `exit ${String(child.error.code ?? child.error.signal ?? 'unknown')}` : `outcome ${String(doc?.outcome ?? 'unreadable')}`}: ${child.stderr.trim().slice(0, 300) || 'no detail'}). Nothing is lost locally; the worker pushes again on a later pass.`,
@@ -1121,6 +1132,13 @@ function heldHook(root: string, error: unknown): unknown {
     { ...(error.detail ? { detail: error.detail } : {}), ...(error.fix ? { fix: error.fix as Action } : {}) });
 }
 
+/** The remote's history was replaced: the commits stay here, and the effects park at once, since only the owner can say which history goes on. */
+function heldReplaced(error: OperationError): OperationError {
+  const next = 'Afterwards, gbrain sources writer retry-effects with --parked-pushes for the source this checkout backs (gbrain sources writer status names it) pushes what is held.';
+  const fix = error.fix as Action;
+  return opError('upstream_rewritten', error.message, `${error.suggestion} ${next}`, { ...(error.detail ? { detail: error.detail } : {}), fix: { ...fix, user_message: `${fix.user_message} ${next}` } });
+}
+
 /** The outcome a Git effect records when its root has no durability hook: no git command ran. */
 export const DURABILITY_NOT_ENABLED = { git: 'skipped', reason: 'durability_not_enabled', push: 'skipped' } as const;
 
@@ -1136,13 +1154,13 @@ export const DURABILITY_NOT_ENABLED = { git: 'skipped', reason: 'durability_not_
  */
 export async function publishGitEffect(root: string, relativePath: string, signal?: AbortSignal,
   hardened?: boolean, note?: GitCommitNote, binding?: Pick<WorktreeBinding, 'git_durability'> | null, owner?: GitEffectOwner,
-  expectedHash?: string | null, commits?: Map<string, string>, headPin?: GitHeadPin): Promise<Record<string, unknown>> {
+  expectedHash?: string | null, commits?: Map<string, string>, headPin?: GitHeadPin, push = pushGitRoot): Promise<Record<string, unknown>> {
   if (!(hardened ?? (await gitDurabilityPolicy(binding, root)).durable)) return { ...DURABILITY_NOT_ENABLED };
   const outcome = (await commitGitTargets(root, [relativePath], signal, note ? new Map([[relativePath, note]]) : undefined, owner,
     expectedHash === undefined ? undefined : new Map([[relativePath, expectedHash]]), commits,
     headPin ? new Map([[relativePath, headPin]]) : undefined)).get(relativePath)!;
   if (outcome instanceof OperationError) throw outcome;
   if (outcome.reason === 'target_absent' && !(await gitRootAhead(root, signal))) return outcome;
-  const pushed = await pushGitRoot(root, signal);
+  const pushed = await push(root, signal);
   return { ...outcome, ...pushed };
 }

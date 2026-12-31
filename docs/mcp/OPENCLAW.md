@@ -5,15 +5,14 @@
 > [INSTALL_FOR_AGENTS.md](../../INSTALL_FOR_AGENTS.md); the README covers the
 > bootstrap and connect paths.
 
-Connect with [Option 2](#option-2-openclaw-mcp-add) (stdio) when the brain runs on
-the gateway's machine, or with
-[OpenClaw's own MCP client](#remote-brain-openclaws-mcp-client-over-https) when it
-runs elsewhere. A plugin that does this with one click in OpenClaw's **Plugins**
-page is built but not published yet: see [Option 1](#option-1-the-gbrain-plugin-not-on-clawhub-yet).
+When the brain runs on the gateway's machine, install
+[the GBrain plugin](#option-1-the-gbrain-plugin) or connect with
+[Option 2](#option-2-openclaw-mcp-add) (stdio). When it runs elsewhere, use
+[OpenClaw's own MCP client](#remote-brain-openclaws-mcp-client-over-https).
 A bot that several people DM connects over HTTP as well: see
 [One bot for several people, in DMs](#one-bot-for-several-people-in-dms).
 
-## Option 1: the GBrain plugin (not on ClawHub yet)
+## Option 1: the GBrain plugin
 
 [`packages/openclaw-plugin`](../../packages/openclaw-plugin/README.md) gives an
 OpenClaw agent GBrain without Bun, an API key, a server or a login. It uses the
@@ -22,17 +21,18 @@ there is none, and registers the core tools as `gbrain_query`, `gbrain_search`
 and so on. It needs OpenClaw 2026.12.18 or newer, and a Mac with Apple silicon or
 x86-64 Linux with glibc unless GBrain is already installed.
 
-GBrain has not released it on ClawHub yet, so OpenClaw's Plugins page does not
-offer it. Until then, build it from a checkout:
+Install it from OpenClaw's **Plugins** page, or:
+
+```bash
+openclaw plugins install clawhub:@gbrain/gbrain --accept-capabilities
+```
+
+ClawHub has the plugin of the stable GBrain. To try the one in a checkout:
 
 ```bash
 bun scripts/pack-openclaw-plugin.ts /tmp/gbrain-plugin     # prints the .tgz path
 openclaw plugins install npm-pack:<that path> --accept-capabilities   # asks first; a script adds --force
 ```
-
-Don't install what ClawHub has today: `gbrain` there is an unofficial upload of
-an old 0.10.1 build that stops with `plugin manifest requires id`, and
-`@gbrain/gbrain` has only a test version of an older design.
 
 Beside an existing setup:
 
@@ -132,8 +132,9 @@ byte/line size, and first and last lines. Full payloads are kept in a bounded,
 owner-only per-session store under `~/.gbrain/context-folds/` (works on both
 Postgres and repo-less PGLite brains, survives gateway restarts, and isolates
 sessions strictly). The plugin registers the `unfold` tool so the agent can
-reopen any retained output on demand (`unfold({ id: "f1" })`, capped at
-12,000 characters by default). If folding cannot fit the available token room,
+reopen any retained output on demand (`unfold({ id: "f1" })`, 12,000
+characters per call by default; a cut output names the `offset` that reads on,
+as in `unfold({ id: "f1", offset: 12000 })`). If folding cannot fit the available token room,
 or when manual `/compact` includes custom instructions, compaction falls back
 automatically to OpenClaw's built-in summary compactor. It also does when the
 stored chat passed `agents.defaults.compaction.maxActiveTranscriptBytes`

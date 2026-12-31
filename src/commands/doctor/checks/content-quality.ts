@@ -13,7 +13,7 @@ import { EMBED_SKIP_FILTER_FRAGMENT } from '../../../core/embed-skip.ts';
 import { startHeartbeat } from '../../../core/progress.ts';
 import { checkUnverifiedExtractions } from './extraction-sync.ts';
 import type { Check } from '../../doctor.ts';
-import { connectedEngine, type DoctorContext, type DoctorEntry } from '../context.ts';
+import { connectedEngine, entryChecks, type DoctorContext, type DoctorEntry } from '../context.ts';
 import { agentFix, checkError, doctorVerify, withSkippedSegmented } from '../check-fix.ts';
 import { scanDeadline } from '../budget.ts';
 import { isMissingSchemaObject } from '../../../core/utils.ts';
@@ -24,6 +24,8 @@ import { DEFAULT_BYTES_WARN } from '../../../core/content-sanity.ts';
 import type { BrainEngine } from '../../../core/engine.ts';
 import { rethrowCapabilityRefusal } from '../../../core/engine-capability-refusal.ts';
 import { loadGbrainEnvFile } from '../../../core/gbrain-env-file.ts';
+import { MEMBER_PAGE_PREFIX, SCOPE_PAGE_SLUG } from '../../../core/access/principals.ts';
+import { isHoldingSlug } from '../../../core/facts-fence.ts';
 import { isSegmentedPage, pageBodyBytes } from '../../../core/page-body/page-shape.ts';
 import { preparationConfigView } from '../../../core/persistence/config-snapshot.ts';
 import { ReadDeadlineError, withReadDeadline } from '../../../core/read-deadline.ts';
@@ -73,6 +75,9 @@ function isPureOversizeWarnEvent(ev: ContentSanityAuditEvent): boolean {
     && typeof ev.slug === 'string' && ev.slug.length > 0
     && typeof ev.source_id === 'string' && ev.source_id.length > 0;
 }
+
+/** #14818: a page `remember` keeps its facts on. It grows with every fact and nobody can split it, so its size alone is no warning. */
+const isFactLedgerSlug = (slug: string): boolean => isHoldingSlug(slug) || slug === SCOPE_PAGE_SLUG || slug.startsWith(MEMBER_PAGE_PREFIX);
 
 function needsPreparationConfigView(kind: BrainEngine['kind']): boolean {
   switch (kind) {
@@ -198,7 +203,7 @@ async function settleOversizeWarnEvents(
 async function runContentSanity(ctx: DoctorContext): Promise<Check[]> {
   const { args, progress } = ctx;
   const engine = connectedEngine(ctx);
-  const checks: Check[] = [];
+  const checks: Check[] = entryChecks(ctx);
 
   // 11b. Content sanity checks (v0.41).
   //
@@ -378,12 +383,15 @@ async function runContentSanity(ctx: DoctorContext): Promise<Check[]> {
   try {
     const { readRecentContentSanityEvents, summarizeContentSanityEvents } =
       await import('../../../core/audit/content-sanity-audit.ts');
-    const events = readRecentContentSanityEvents(7);
+    const recent = readRecentContentSanityEvents(7);
+    const events = recent.filter(ev => !(isPureOversizeWarnEvent(ev) && isFactLedgerSlug(ev.slug)));
+    const onLedgers = recent.length - events.length;
+    const ledgerNote = onLedgers > 0 ? ` Not counted: ${onLedgers} size notice(s) on the pages gbrain keeps facts on, which grow with every saved fact.` : '';
     if (events.length === 0) {
       checks.push({
         name: 'content_sanity_audit_recent',
         status: 'ok',
-        message: 'No content-sanity events in last 7 days (audit JSONL is local to this host; share GBRAIN_AUDIT_DIR for multi-host visibility)',
+        message: 'No content-sanity events in last 7 days (audit JSONL is local to this host; share GBRAIN_AUDIT_DIR for multi-host visibility)' + ledgerNote,
       });
     } else {
       const { activeEvents, settledCount, bytesWarn } = await settleOversizeWarnEvents(engine, events);
@@ -421,7 +429,7 @@ async function runContentSanity(ctx: DoctorContext): Promise<Check[]> {
       checks.push({
         name: 'content_sanity_audit_recent',
         status,
-        message: settledSuffix,
+        message: settledSuffix + ledgerNote,
       });
     }
   } catch (err) {
@@ -467,7 +475,7 @@ export const partialEmbeddingEntry: DoctorEntry = {
 async function runQuarantine(ctx: DoctorContext): Promise<Check[]> {
   const { orphanRatioSourceId, progress } = ctx;
   const engine = connectedEngine(ctx);
-  const checks: Check[] = [];
+  const checks: Check[] = entryChecks(ctx);
 
   // v0.42 (#1699) content-quality gate: quarantined (hidden junk) +
   // flagged (warned, still searchable) page counts. Both are simple
@@ -531,7 +539,7 @@ export const quarantineEntry: DoctorEntry = {
 async function runFrontmatter(ctx: DoctorContext): Promise<Check[]> {
   const { progress } = ctx;
   const engine = connectedEngine(ctx);
-  const checks: Check[] = [];
+  const checks: Check[] = entryChecks(ctx);
 
   // 11a. Frontmatter integrity (v0.22.4, hardened in v0.38.2.0).
   // scanBrainSources walks every registered source's local_path on disk
@@ -667,7 +675,7 @@ async function runFrontmatter(ctx: DoctorContext): Promise<Check[]> {
     // OOM, disk full, etc.). Pre-v0.38.2.0 (PR #1287) had an unreachable
     // abort-classifier branch here; removed because timer-based aborts
     // in a sync walker can't surface as a thrown error anyway.
-    checks.push(checkError('frontmatter_integrity', 'scan frontmatter', e));
+    checks.push(checkError('frontmatter_integrity', 'scan frontmatter', e), checkError('frontmatter_repairable', 'scan frontmatter', e));
   } finally {
     fmHb();
   }

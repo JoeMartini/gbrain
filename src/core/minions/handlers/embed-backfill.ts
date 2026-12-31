@@ -46,6 +46,7 @@ import {
 import { pricingSetCommand } from '../../budget/no-pricing.ts';
 import { getEmbeddingModel, withBudgetTracker } from '../../ai/gateway.ts';
 import { embedStaleForSource } from '../../embed-stale.ts';
+import { withEmbedRunBreaker } from '../../embed-run-breaker.ts';
 import type { ContentDriftSweepStatus } from '../../content-drift-sweep.ts';
 import { createEmbedStallWatchdog, resolveEmbedStallAbortSeconds } from '../../embed-stall.ts';
 import { currentEmbeddingSignature } from '../../embedding.ts';
@@ -308,9 +309,9 @@ export function makeEmbedBackfillHandler(
         const onJobAbort = () => drainAbort.abort();
         if (job.signal?.aborted) drainAbort.abort();
         job.signal?.addEventListener('abort', onJobAbort, { once: true });
-        let progressCounter = 0;
+        let progressCounter = 0, projectionsRebuilt = 0;
         const watchdog = stallSeconds > 0
-          ? createEmbedStallWatchdog({ thresholdSeconds: stallSeconds, readProgress: () => progressCounter })
+          ? createEmbedStallWatchdog({ thresholdSeconds: stallSeconds, readProgress: () => progressCounter + projectionsRebuilt })
           : undefined;
         let stalled = false;
         void watchdog?.stalled.then(() => {
@@ -319,7 +320,7 @@ export function makeEmbedBackfillHandler(
         });
 
         try {
-          const result = await withBudgetTracker(tracker, async () =>
+          const result = await withBudgetTracker(tracker, () => withEmbedRunBreaker(() =>
             runStale(engine, sourceId, {
               batchSize,
               signal: drainAbort.signal,
@@ -342,6 +343,7 @@ export function makeEmbedBackfillHandler(
               // unconfigured (null) — the drain falls back to NULL-embedding-only
               // staleness instead of stamping a wrong signature.
               ...(currentEmbeddingSignature() !== null && { embeddingSignature: currentEmbeddingSignature()! }),
+              onProjectionRebuilt: () => { projectionsRebuilt++; },
               onProgress: ({ embedded, chunksProcessed, cursor }) => {
                 // Banked forward progress feeds the stall watchdog's clock.
                 progressCounter = embedded + chunksProcessed;
@@ -356,7 +358,7 @@ export function makeEmbedBackfillHandler(
                 }).catch(() => undefined).finally(() => progressWrites.delete(write));
                 progressWrites.add(write);
               },
-            }),
+            })),
           );
 
           if (stalled) {

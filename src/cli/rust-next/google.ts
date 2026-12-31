@@ -9,7 +9,7 @@ import { defaultGoogleAddTuning, parseGoogleAddFlag, preflightGoogleAccess } fro
 import { atomicWriteFileSync } from '../../core/atomic-write.ts';
 import { writeJsonDocument } from '../../core/cli-force-exit.ts';
 import type { GBrainConfig } from '../../core/config.ts';
-import { isPageOfItem, withLabels } from '../../core/connectors/owner-labels.ts';
+import { isPageOfItem, KEPT_CONTACT_PAGES, keptContactPage, withLabels } from '../../core/connectors/owner-labels.ts';
 import { FACTS_FENCE_BEGIN } from '../../core/facts-fence.ts';
 import { TAKES_FENCE_BEGIN } from '../../core/takes-fence.ts';
 import { CredentialError } from '../../core/creds/errors.ts';
@@ -30,7 +30,7 @@ import { parseMarkdown, serializeMarkdown } from '../../core/markdown.ts';
 import { OperationError, opError } from '../../core/ops/contract.ts';
 import { acquirePageLock } from '../../core/page-lock.ts';
 import { CONNECTOR_AUTHOR_PREFIX } from '../../core/persistence/content-author-schema.ts';
-import { googleSettings, googleSettingsFile, ID_KEY, purgedItem, savedItems, type GoogleRun, type GoogleSettings, type GoogleSoFar, type Waiting } from '../../core/rust-next/google-settings.ts';
+import { configThere, googleSettings, googleSettingsFile, ID_KEY, lacksHere, purgedItem, savedItems, type GoogleRun, type GoogleSettings, type GoogleSoFar, type Waiting } from '../../core/rust-next/google-settings.ts';
 import { rustNextRefusal } from '../../core/rust-next/refusal.ts';
 import { execFileSync } from '../../core/spawn.ts';
 import { massReconcileAllowed } from '../../core/sync-reconcile.ts';
@@ -220,9 +220,8 @@ const isOfAll = (e: unknown) => e instanceof CredentialError ? e.code !== 'upstr
 function settled(source: string, settings: GoogleSettings): GoogleSourceConfig {
   const cfg = parseGoogleSourceConfig(settings.config, '');
   if (!cfg.account) throw opError('config_error', `The Google source ${source} names no account. Nothing was read.`, `Add it again: \`gbrain sources add ${source} --kind google --account <email>\`.`);
-  // Without them mail would be saved that the owner wants kept out or private.
-  const lacks = [...(cfg.access === 'gbrainio' ? ['access through gbrain.io'] : []), ...(cfg.ingestTiers ? ['ingest tiers'] : []), ...(cfg.privateSendersFile ? ['a list of private senders'] : [])];
-  if (lacks.length) throw rustNextRefusal(`${lacks.join(' and ')} for the Google source ${source}`);
+  const lacks = lacksHere(cfg);
+  if (lacks) throw rustNextRefusal(`${lacks} for the Google source ${source}`);
   return cfg;
 }
 
@@ -454,19 +453,19 @@ const TUNING = ['--history-days', '--future-days', '--calendar-id', '--contacts-
 /** A Google source that came with a moved brain: its settings, how far that brain had read, and a line for each page. Null if it isn't one. */
 async function movedHere(config: RustNextConfig, source: string): Promise<{ settings: GoogleSettings; items: Item[] } | null> {
   const { was, beside, pages } = (await ask(config, { op: 'filled', source, of: Object.values(ID_KEY), with: ['date', 'start', 'aliases', 'emails'] })).filled as { was: { config?: unknown } | null; beside: string[] | null; pages: OldPage[] };
-  const said = (typeof was?.config === 'string' ? JSON.parse(was.config) : was?.config ?? {}) as Record<string, unknown>;
+  const said = configThere(was?.config);
   if (said.kind !== 'google') return null;
   const { g_dir: _dir, g_managed: _managed, ...kept } = Object.fromEntries(Object.entries(said).filter(([key]) => key.startsWith('g_')));
   const cfg = parseGoogleSourceConfig(kept, ''), far = JSON.parse(beside?.[0] ?? '{}') as Partial<GoogleSoFar>;
   const since = Date.now() - cfg.historyDays * DAY, calendar = far.calendar_id ?? cfg.calendarId;
-  const items = new Map<string, Item>();
+  const items = new Map<string, Item>(), keptPages = new Set(said[KEPT_CONTACT_PAGES] as string[] | undefined);
   // One without that day was deleted here.
   const order = (p: OldPage) => p.deleted ? p.was?.deleted_at ?? '~' : '~~';
   // Whether Google's item or a person was why one is deleted the old brain didn't note, and there either came back with its item, as it does here.
   // The last one counts: the live page, or else the one that was deleted last.
   for (const p of pages.sort((a, b) => order(a) < order(b) ? -1 : 1)) for (const [kind, key] of Object.entries(ID_KEY)) {
     const id = p.fields[key], date = p.fields[kind === 'e' ? 'start' : 'date'];
-    if (typeof id !== 'string' || !isPageOfItem({ ...p, frontmatter: p.fields, text: hasOnlyGoogles(p) }, { [key]: id })) continue;
+    if (typeof id !== 'string' || !isPageOfItem({ ...p, frontmatter: p.fields, text: hasOnlyGoogles(p), kept: keptPages.has(keptContactPage(p.slug, id)) }, { [key]: id })) continue;
     items.set(`${kind}:${id}`, {
       k: `${kind}:${id}`, slug: p.slug, revision: '', old: true, ...(typeof date === 'string' ? { date } : {}), ...(kind === 'e' ? { cal: calendar } : {}),
       ...(!p.deleted ? {} : p.was?.deleted_at ? { gone: true as const } : { left: true as const }),

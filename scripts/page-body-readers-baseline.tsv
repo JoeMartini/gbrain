@@ -23,6 +23,7 @@ src/core/brain-copy/bring-back.ts	wholeFile	call:serializePageToMarkdown	STREAM	
 src/core/brain-copy/bring-back.ts	wholeFile	field	STREAM	gets the whole text that readPages has put together from its segments
 src/core/brain-copy/bring-check.ts	versionsAgainst	call:serializePageToMarkdown	NONE	a version from the Rust engine's answer, written to a file beside the brain; no row of pages is read
 src/core/brain-copy/bring-check.ts	versionsAgainst	field	NONE	a version from the Rust engine's answer and the parts of a file; no row of pages is read
+src/core/brain-copy/changes.ts	statement	sql	NONE	says which versions of rows are there; the texts are only looked through for the begin of a facts table, and a page in pieces always counts
 src/core/brain-copy/read-postgres.ts	fileOf	call:serializePageToMarkdown	STREAM	a page's file for the copy, from the whole text that pages has already put together
 src/core/brain-copy/read-postgres.ts	fileOf	field	STREAM	gets the row after pages has filled it from its segments
 src/core/brain-copy/read-postgres.ts	nextPages	sql	META	octet_length/body_bytes add up what the next pages weigh; no body is read
@@ -59,6 +60,7 @@ src/core/google/own-text.ts	ownTextOf	field	SEGW	the stored page a render replac
 src/core/google/own-text.ts	renderWithOwnText	call:serializePageToMarkdown	INLINE	the body of the parsed render with its notes, never the stored body; ownTextOf reads a stored segmented page with materializeSegmentedBody
 src/core/google/own-text.ts	renderWithOwnText	field	INLINE	the body of the parsed render with its notes, never the stored body; ownTextOf reads a stored segmented page with materializeSegmentedBody
 src/core/links-fence-projection.ts	lastReadableLinksFence	field	SEGW	saved versions with a links fence; stops at a segmented version before reading its body
+src/core/page-body/ingest.ts	storedStart	sql	LEAD	the first bytes of each region, from truth_lead and timeline_lead for a segmented page; only their indentation is compared
 src/core/persistence/kept-frontmatter.ts	keepFrontmatter	call:serializePageToMarkdown	INLINE	#13043: prints only the head, with an empty body, of the page parsed from the file text it was given, to see whether gbrain printed that head; no stored page is read
 src/core/persistence/kept-frontmatter.ts	keepFrontmatter	field	INLINE	inline page only: parses the file text and the rendering it was handed; a segmented page is published as a stream and never reaches it
 src/core/persistence/kept-pages.ts	putKeptPageBack	call:contentHash	META	rehashes an inline page put back from a copy; rehashSegments hashes a segmented page again, sixteen segments at a time
@@ -495,6 +497,7 @@ src/core/markdown.ts	parseMarkdown	field	STREAM
 src/core/markdown.ts	serializePageToMarkdown	call:serializeMarkdown	SEGW	
 src/core/markdown.ts	serializePageToMarkdown	field	STREAM	
 src/core/mentions/aliases.ts	deriveEntityAliases	field	STREAM	
+src/core/mentions/pass.ts	inlineClosedRanges	field	INLINE	the text pageMentions scans for an inline page; both callers ask body_storage first, and a segmented page's marks come with its mentions
 src/core/mentions/pass.ts	pageMentions	field	INLINE	inline arm; a segmented page is scanned block by block
 src/core/mentions/pass.ts	pagesMatchingNames	sql	STREAM	segmented pages are selected by id without a body (each is a candidate; pageMentions streams it)
 src/core/mentions/pass.ts	reconcileSource	sql	INLINE	reads body_storage; a segmented row is scanned block by block (pageMentions)
@@ -787,6 +790,10 @@ src/core/repair/file-drift-compare.ts	driftDifference	field	NONE	compares the co
 src/core/repair/file-drift.ts	prepareDriftPage	call:serializePageToMarkdown	NONE	renders the reconcile reading of both sides and of the result (readReconcileState materializes a segmented page) to count lost lines; no stored page body is read here
 src/core/repair/frontmatter.ts	analyzeFile	field	LEAD	
 src/core/repair/frontmatter.ts	pagesByOrigin	sql	LEAD	
+src/core/repair/long-numbers.ts	examine	sql	INLINE	only the runs of 16 or more digits leave the database; a segmented body is read piece by piece in longNumbersOfBody
+src/core/repair/long-numbers.ts	hashAfter	call:contentHash	INLINE	a segmented page takes segmentedContentHash before this
+src/core/repair/long-numbers.ts	hashAfter	field	INLINE	a segmented page takes segmentedContentHash before this
+src/core/repair/long-numbers.ts	readRows	sql	INLINE	inline body columns for the content hash, 200 pages at a time; a segmented page is hashed from its stored pieces
 src/core/repair/lost-fence-rows.ts	lostIn	field	NONE	walks the history scanLostFenceRows built (inline page_versions bodies and a materialized snapshot); no stored page body is read here
 src/core/repair/lost-fence-rows.ts	plannedLostRows	call:serializePageToMarkdown	SEGW	materializedSnapshot within the single-string ceiling; over it counts as fence_unreadable (segmentedOverCeiling, checked before the read)
 src/core/repair/lost-fence-rows.ts	plannedLostRows	field	SEGW	materializedSnapshot within the single-string ceiling; over it counts as fence_unreadable (segmentedOverCeiling, checked before the read)
@@ -794,6 +801,7 @@ src/core/repair/lost-fence-rows.ts	scanLostFenceRows	field	SEGW	materializedSnap
 src/core/repair/lost-fence-rows.ts	scanLostFenceRows	sql	INLINE	page_versions rows that hold a body copy (compiled_truth IS NOT NULL); a segmented version has none and is not read
 src/core/repair/open-facts.ts	applyFence	call:serializePageToMarkdown	INLINE	inline pages only: a segmented page returns before the read and its fenced facts stay private for the owner
 src/core/repair/open-facts.ts	applyFence	field	INLINE	inline pages only: a segmented page returns before the read and its fenced facts stay private for the owner
+src/core/repair/open-facts.ts	markFactsInTables	field	INLINE	inline pages only: a segmented page skips the read, and pageFenceRowKeys reads its fence markers only to name it in the preview
 src/core/repair/origin-carry.ts	stamp	call:serializePageToMarkdown	SEGW	a segmented page fails before the read (segmented_page) and parks its origin
 src/core/repair/orphan-children.ts	PROBE_SQL	sql	META	
 src/core/repair/overwritten-edits.ts	previewEdit	call:serializePageToMarkdown	SEGW	only high-confidence edits (live page and version both inline at scan time) are previewed; a page whose revision moved since the scan is skipped before it is serialized
@@ -901,6 +909,7 @@ src/core/timeline-write-through.ts	writeTimelineEntryThrough	sql	SEGW	assertInli
 src/core/transcripts/recover.ts	userlessCodexSessions	sql	STREAM	
 src/core/transcripts/secret-audit.ts	auditTranscriptSecrets	field	STREAM	
 src/core/transcripts/secret-audit.ts	auditTranscriptSecrets	sql	STREAM	
+src/core/trim-body.ts	sameStart	field	LEAD	the indentation of each region's first line; a segmented page comes in as the leads storedStart reads
 src/core/trust/held-removals.ts	acceptHeldRemoval	field	SEGW	materializeSegmentedBody within the single-string ceiling; over it assertInlineBody refuses (no fences there) and the proposal stays pending
 src/core/trust/held-removals.ts	heldRow	sql	SEGW	inline body only; acceptHeldRemoval reads a segmented page within the single-string ceiling with materializeSegmentedBody
 src/core/trust/hidden-inputs.ts	quotesHiddenRows	field	INLINE	reads the inline text of the few pages one prompt quoted, only when it names a fence; a segmented page (compiled_truth NULL) is never read and counts as hidden when all of it or a fence marker was in the prompt

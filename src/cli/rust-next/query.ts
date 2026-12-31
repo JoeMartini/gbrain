@@ -34,6 +34,8 @@ interface Row {
   title: string; type: string; trust_tier: string; text: string; score: number; votes: Vote[]; title_matched: boolean;
   /** The day or moment the page is about, as written. */
   date?: string;
+  /** For a page that doesn't say its day: when it was made. */
+  made?: string;
   /** Saved facts of the page that another one replaced, with the one that holds now. */
   replaced?: Replaced[]; more_replaced?: boolean;
 }
@@ -261,8 +263,21 @@ const NOT_ALL: Record<string, (p: { limit: number }) => string> = {
   token_budget: () => 'the token budget left some out (ask again with a higher token_budget)',
   no_such_type: () => 'no page has one of these types',
   not_finished: () => 'the search did not finish',
+  other_parts: () => 'the others are in another part of this answer',
   undated_pages: () => 'some pages have no date, so they could belong here',
 };
+
+/** The answer with only these of its rows, when it goes out in parts. */
+export function partOf(answer: QueryAnswer, rows: QueryRow[]): QueryAnswer {
+  const { list, saved_facts: facts, saved_facts_more: more, returned_count: count, ...meta } = answer.meta as { list?: List; saved_facts?: SavedFact[]; saved_facts_more?: string[]; returned_count?: number };
+  const here = new Set(rows.map(r => `${r.source_id}:${r.slug}`));
+  const isAll = rows.length >= answer.rows.length;
+  return { ...answer, rows, meta: {
+    ...meta, ...(list && !isAll ? { complete: false } : {}), ...(list ? { list: { ...list, shown: here.size, why: isAll ? list.why : [...list.why, 'other_parts'] } } : {}),
+    ...(facts ? { saved_facts: facts.filter(f => here.has(`${f.source_id}:${f.slug}`)) } : {}), ...(more ? { saved_facts_more: more.filter(page => here.has(page)) } : {}),
+    ...(count === undefined ? {} : { returned_count: rows.length }),
+  } };
+}
 
 /** What an agent must read next to the results. Most of them never show `_meta` to the model. */
 export function noticesOf(answer: QueryAnswer): string[] {
@@ -341,7 +356,7 @@ export async function runRustNextQuery(config: GBrainConfig, given: Caller, para
   let rows: QueryRow[] = answer.results.map(r => {
     const alias = r.votes.every(v => v.called) ? r.votes[0]?.called : undefined;
     return {
-      slug: r.citation.slug, title: r.title, type: r.type, chunk_text: r.text, score: r.score, source_id: r.citation.source, trust_tier: r.trust_tier, origin: 'unrecorded', ...(r.date ? { effective_date: r.date } : {}),
+      slug: r.citation.slug, title: r.title, type: r.type, chunk_text: r.text, score: r.score, source_id: r.citation.source, trust_tier: r.trust_tier, origin: 'unrecorded', ...(r.date ? { effective_date: r.date } : r.made ? { effective_date: r.made, effective_date_source: 'fallback' } : {}),
       citation: { source: r.citation.source, slug: r.citation.slug, revision: r.citation.revision, chunk: r.citation.chunk, part: r.citation.part, bytes: r.citation.bytes ? [r.citation.bytes.start, r.citation.bytes.end] : null },
       ...(p.full ? { chunk_index: r.citation.chunk, content_hash: r.citation.content_hash, title_matched: r.title_matched } : {}),
       ...(alias ? { matched_alias: alias } : {}),

@@ -12,13 +12,18 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { run as embedCommand } from '../src/cli/commands/embed.ts';
 import { run as importCommand } from '../src/cli/commands/import.ts';
+import type { CliDispatchContext } from '../src/cli/command-table.ts';
 import { _resetEmbedQuarantineForTest, runEmbedCore } from '../src/commands/embed.ts';
 import { performSync, runSync } from '../src/commands/sync.ts';
 import { __setEmbedTransportForTests, configureGateway, resetGateway } from '../src/core/ai/gateway.ts';
+import { _resetCliExitVerdictForTests, currentExitCode } from '../src/core/cli-force-exit.ts';
 import { EmbedRunBreaker, withEmbedRunBreaker } from '../src/core/embed-run-breaker.ts';
 import { _setRateLimitFloorsForTests, embedBatchWithBackoff } from '../src/core/embed-retry.ts';
 import type { BrainEngine } from '../src/core/engine.ts';
+import { makeEmbedBackfillHandler } from '../src/core/minions/handlers/embed-backfill.ts';
+import type { MinionJobContext } from '../src/core/minions/types.ts';
 import { isolatedSharedSkillsEngine } from './helpers/shared-skills-engine.ts';
 import { requirePostgresTestDatabase, testBackends } from './helpers/test-backends.ts';
 import { withEnv } from './helpers/with-env.ts';
@@ -178,6 +183,45 @@ for (const backend of testBackends()) {
       expect((await stale()).failures).toBe(0);
       expect(await chunks('unpaid')).toEqual({ pages: 3, total: 3, queued: 0 });
     }), 120_000);
+
+    test('gbrain embed --stale stops after two requests and embeds every page once the provider answers (#14823)', () => isolated(async () => {
+      _resetEmbedQuarantineForTest();
+      write('waiting');
+      await importCommand(brain.engine, [notes, '--no-embed']);
+      const dispatch = { SELECTED_CONFIG_BY_ENGINE: new Map() } as unknown as CliDispatchContext;
+      const stale = async () => {
+        _resetCliExitVerdictForTests();
+        await withEnv({ GBRAIN_EMBED_CONCURRENCY: '1' }, () => embedCommand(brain.engine, ['--stale', '--yes'], dispatch));
+        return currentExitCode();
+      };
+      try {
+        answer = timeout;
+        expect(await stale()).toBe(1);
+        expect(calls).toBe(2);
+        expect((await chunks('waiting')).queued).toBe(3);
+        answer = () => undefined;
+        expect(await stale()).toBe(0);
+        expect((await chunks('waiting')).queued).toBe(0);
+      } finally { _resetCliExitVerdictForTests(); process.exitCode = 0; }
+    }), 240_000);
+
+    test('the queued embed-backfill job stops after two requests, fails, and embeds every page once the provider answers (#14823)', () => isolated(async () => {
+      _resetEmbedQuarantineForTest();
+      write('queued');
+      await importCommand(brain.engine, [notes, '--no-embed']);
+      const drain = () => {
+        const ctx = { id: 1, name: 'embed-backfill', data: { sourceId: 'default' }, attempts_made: 0, signal: new AbortController().signal, deadlineAtMs: null,
+          shutdownSignal: new AbortController().signal, updateProgress: async () => {}, updateTokens: async () => {}, log: async () => {}, isActive: async () => true, readInbox: async () => [] } as unknown as MinionJobContext;
+        return withEnv({ GBRAIN_EMBED_CONCURRENCY: '1' }, () => makeEmbedBackfillHandler(brain.engine)(ctx));
+      };
+      answer = timeout;
+      await expect(drain()).rejects.toThrow('incomplete');
+      expect(calls).toBe(2);
+      expect((await chunks('queued')).queued).toBe(3);
+      answer = () => undefined;
+      expect((await drain()).status).toBe('success');
+      expect((await chunks('queued')).queued).toBe(0);
+    }), 240_000);
 
     test('sync shares one breaker across its files', () => isolated(async () => {
       write('synced');

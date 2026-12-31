@@ -7,6 +7,7 @@ import type { BrainEngine } from '../engine.ts';
 import type { GBrainConfig } from '../config.ts';
 import { gbrainApplicationName } from '../db.ts';
 import { opError } from '../ops/contract.ts';
+import { CONTENTION_CODES, runPersistenceEffects } from '../persistence/effects.ts';
 import { drainForGraduation } from '../persistence/graduation-drain.ts';
 import { hostIdFor } from '../persistence/identity.ts';
 import { FATES } from './tables.ts';
@@ -16,6 +17,8 @@ export interface Closed { state: 'closing' | 'moved' | 'returning'; to: string; 
 
 /** New requests and jobs, and who takes one up. A job of a closed brain could be paid for and not saved. */
 const QUEUES = ['persistence_requests', 'minion_jobs'];
+/** Whoever writes a file, commits, pushes or pulls takes one of these first. The files are the other brain's now. */
+const HANDS_ON_FILES = ['persistence_effects', 'gbrain_cycle_locks'];
 const WAIT_FOR_JOBS_MS = 60_000;
 const WAIT_FOR_SAVES_MS = 60_000;
 const LOCK_ATTEMPTS = 12;
@@ -92,6 +95,18 @@ export async function openAgain(engine: BrainEngine): Promise<void> {
 
 const activeJobs = (engine: BrainEngine) => engine.executeRaw<{ id: number; name: string }>("SELECT id, name FROM minion_jobs WHERE status = 'active' AND lock_until > now() ORDER BY id LIMIT 20");
 
+/** Where this brain commits what it saves, it does so a little later, and the other brain needs the files committed. It pushes them itself, once it knows that
+ * nobody took anything out of the remote. What Git refuses is named when the files are looked at. */
+async function commitWhatIsOwed(engine: BrainEngine, config: GBrainConfig): Promise<void> {
+  const signal = AbortSignal.timeout(WAIT_FOR_SAVES_MS);
+  while (!signal.aborted) {
+    if (await runPersistenceEffects(engine, config, { hostId: hostIdFor(engine), checkoutOnly: true, commitOnly: true, limit: 20, signal })) continue;
+    // Another process may be at it, or in the way for a moment.
+    if (!(await engine.executeRaw("SELECT 1 FROM persistence_effects WHERE kind = 'git' AND state IN ('queued', 'running') AND (error_code IS NULL OR error_code = ANY($1::text[])) LIMIT 1", [CONTENTION_CODES])).length) return;
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+
 /** Takes no new saves, finishes those that were accepted, then closes every table the move brings over. If that fails, the brain is open again. */
 export async function closeForMove(engine: BrainEngine, to: string, config: GBrainConfig, waitMs = WAIT_FOR_JOBS_MS): Promise<Closed> {
   const deadline = Date.now() + waitMs;
@@ -112,11 +127,12 @@ export async function closeForMove(engine: BrainEngine, to: string, config: GBra
     if (blockers.length) {
       throw opError('config_error', `Saves that this brain accepted aren't finished, so it can't be closed:\n${blockers.map(b => `  - ${b.detail}`).join('\n')}`, `${blockers.flatMap(b => (b.argv ? [b.argv.join(' ')] : [])).slice(0, 3).join('; ') || 'Wait a minute'}. Then run the command again. The brain is open as before.`);
     }
+    await commitWhatIsOwed(engine, config);
     await withLocks(engine, async tx => {
       const there = new Set((await tx.executeRaw<{ name: string }>(`SELECT c.relname AS name FROM pg_class c WHERE c.relnamespace = (SELECT relnamespace FROM pg_class WHERE oid = 'pages'::regclass) AND c.relkind IN ('r', 'p') AND NOT c.relispartition`)).map(t => t.name));
       const trigger = (when: string, table: string, each: string, name = 'gbrain_closed') => tx.executeRaw(`CREATE OR REPLACE TRIGGER ${name} BEFORE ${when} ON ${schema}.${quoted(table)} FOR EACH ${each} EXECUTE FUNCTION ${schema}.gbrain_closed()`);
       for (const [table, fate] of FATES) if (fate !== 'not_needed' && there.has(table)) await trigger('INSERT OR UPDATE OR DELETE OR TRUNCATE', table, 'STATEMENT');
-      for (const table of QUEUES) {
+      for (const table of [...QUEUES, ...HANDS_ON_FILES.filter(t => there.has(t))]) {
         await trigger('INSERT', table, 'STATEMENT');
         // A worker that finds nothing to do runs its UPDATE too, on no row.
         await trigger('UPDATE', table, 'ROW', 'gbrain_closed_row');

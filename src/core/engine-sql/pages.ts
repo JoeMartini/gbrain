@@ -27,7 +27,7 @@ import { SAFE_FENCE_CHUNKER_VERSION, bodyWriteChunkVersion } from '../search/saf
 import { privatePagesFilterFragment, privateSnapshotFilterFragment, privatePagesFilterForCaller, privacyForCaller, callerReadersAllowedSql, currentCallerAccess } from '../search/private-visibility.ts';
 import { validDateSql } from '../valid-time.ts';
 import { quarantineFilterFragment } from '../quarantine.ts';
-import { pageHasMarkedTakeSql, rederiveHiddenSql } from '../eligibility/sql.ts';
+import { pageHasMarkedTakeSql, rederiveHiddenSql, trustFloorSql } from '../eligibility/sql.ts';
 import { normalizeSlug, validateSlug, contentHash, isBlankBody, rowToPage, rowToStalePage, isMissingSchemaObject, warnOncePerProcess } from '../utils.ts';
 import { DELETE_BATCH_SIZE } from '../engine-constants.ts';
 import { derivedOriginPurgeHold, OWED_PURGE_OP } from '../persistence/derived-origin-hold.ts';
@@ -42,6 +42,7 @@ import { atomRetirementPurgeHold } from '../persistence/atom-retirement-hold.ts'
 import { derivedRetirementPurgeHold } from '../persistence/derived-retirement-hold.ts';
 import { createPageVersion } from '../page-state/versions.ts';
 import { renderFragment, sqlFragment, trustedSql, type SqlFragment } from './fragment.ts';
+import { LINKS_MARKED_SINCE_SQL } from '../closed-mark.ts';
 import { frontmatterWhereFragment } from '../search/frontmatter-where.ts';
 import { quoteIdentifier, resolveWriteColumnFromConfigRows } from '../search/embedding-column.ts';
 import { pickCanonicalOrigin } from '../persistence/origin-guard.ts';
@@ -53,6 +54,7 @@ import { discardAnswersOfPages } from '../ai/batch/ledger.ts';
 import * as factsPurge from './facts-purge.ts';
 import type { EngineRawRead } from './cli-reads-ops.ts';
 import { guestSourceExclusionSql } from '../guests/derived.ts';
+import { guestSourceSql } from '../guests/note.ts';
 import { EXACT_AUTHOR_MARK } from '../persistence/content-author-schema.ts';
 import { followRename } from '../persistence/moved-on.ts';
 
@@ -577,6 +579,9 @@ export async function listPages(exec: ScopedRead, filters?: PageFilters): Promis
       : slugPrefix
       ? sqlFragment`AND p.slug LIKE ${slugPrefix.replace(/[\\%_]/g, (c) => '\\' + c) + '%'} ESCAPE '\\'`
       : sqlFragment``;
+    const patternCondition = filters?.slugPatterns?.length
+      ? sqlFragment` AND p.slug LIKE ANY(${filters.slugPatterns.map(pattern => pattern.replace(/[\\%_]/g, (c) => '\\' + c).replaceAll('*', '%'))}::text[])`
+      : sqlFragment``;
     // Search fallbacks must exclude before LIMIT: post-filtering can lose the
     // entire evidence floor when newer excluded pages occupy every slot.
     const excludedSlugs = filters?.excludeSlugPrefixes?.filter(prefix => prefix.length > 0) ?? [];
@@ -585,7 +590,9 @@ export async function listPages(exec: ScopedRead, filters?: PageFilters): Promis
       : sqlFragment``;
     // #6500 slug keyset (single-source contract, see PageFilters.slugAfter).
     const slugAfterCondition = filters?.slugAfter !== undefined
-      ? sqlFragment`AND p.slug > ${filters.slugAfter}`
+      ? filters.slugAfterSource !== undefined
+        ? sqlFragment`AND (p.slug, p.source_id) > (${filters.slugAfter}::text, ${filters.slugAfterSource}::text)`
+        : sqlFragment`AND p.slug > ${filters.slugAfter}`
       : sqlFragment``;
     // v0.31.12 + v0.34.1 (#876, D9): scope to a single source OR an array
     // of sources. When BOTH are set, the array wins (federated semantics
@@ -602,6 +609,9 @@ export async function listPages(exec: ScopedRead, filters?: PageFilters): Promis
     // #4352: untrusted-caller private-page filter (see PageFilters.excludePrivate).
     const privateCondition = filters?.excludePrivate === true
       ? trustedSql(`AND ${privatePagesFilterForCaller('p')}`)
+      : sqlFragment``;
+    const trustCondition = filters?.minTrust && filters.minTrust !== 'external_untrusted'
+      ? trustedSql(` AND ${trustFloorSql('p', filters.minTrust)} AND NOT EXISTS (SELECT 1 FROM sources guest_src WHERE guest_src.id = p.source_id AND ${guestSourceSql('guest_src.config', 'guest_src.id')})`)
       : sqlFragment``;
     const effectiveAfterCondition = filters?.effective_after
       ? sqlFragment`AND p.effective_date >= ${filters.effective_after}::timestamptz`
@@ -625,7 +635,7 @@ export async function listPages(exec: ScopedRead, filters?: PageFilters): Promis
       const { rows } = await exec.run(sqlFragment`
         SELECT ${columns}, to_char(p.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at_iso FROM pages p
         ${tagJoin}
-        WHERE ${trustedSql(rederiveHiddenSql('pages', 'p'))} ${typeCondition} ${tagCondition} ${updatedCondition} ${slugCondition}${excludedSlugCondition} ${slugAfterCondition} ${sourceCondition} ${deletedCondition} ${privateCondition} ${effectiveAfterCondition} ${effectiveBeforeCondition}${whereCondition}
+        WHERE ${trustedSql(rederiveHiddenSql('pages', 'p'))} ${typeCondition} ${tagCondition} ${updatedCondition} ${slugCondition}${patternCondition}${excludedSlugCondition} ${slugAfterCondition} ${sourceCondition} ${deletedCondition} ${privateCondition}${trustCondition} ${effectiveAfterCondition} ${effectiveBeforeCondition}${whereCondition}
         ORDER BY ${orderBy} LIMIT ${limit} OFFSET ${offset}
       `);
       if (!filters?.listColumnsOnly && !filters?.omitBodies) {
@@ -1013,8 +1023,9 @@ export async function markPagesExtractedBatch(
     // can surface a wrong-source shortfall instead of claiming success while
     // every ref missed.
     // #5761: a stamped page's links were published, so its attendance marker (and GBRA-130's failure record) clears with the watermark.
+    // A page read now holds marked links (closed-mark.ts), however old its content is; an edit made since is later than that time too.
     const result = await exec.run(sqlFragment`
-      UPDATE pages p SET links_extracted_at = v.ts::timestamptz,
+      UPDATE pages p SET links_extracted_at = GREATEST(v.ts::timestamptz, ${trustedSql(LINKS_MARKED_SINCE_SQL)}),
         links_attendance_blocked_revision = NULL, links_attendance_blocked_at = NULL, links_extract_failure = NULL
       FROM unnest(${slugs}::text[], ${srcs}::text[], ${tss}::text[]) AS v(slug, source_id, ts)
       WHERE p.slug = v.slug AND p.source_id = v.source_id

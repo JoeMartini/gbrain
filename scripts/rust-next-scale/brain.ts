@@ -17,6 +17,8 @@ export type SourceName = typeof SOURCES[number];
 /** `vault` is the owner's alone as a whole. `alice` is a member's own. The others are open, and some of their pages are private. */
 const SHARES = [0.55, 0.8, 0.95, 0.98, 1];
 export const OWNER = 'olga';
+/** Who a source belongs to, as the engine's own rows say it. */
+export const COPIES: Partial<Record<SourceName, object>> = { alice: { owners: ['alice'] }, vault: { private_to: 'owner' } };
 export const MEMBERS = [OWNER, 'alice', 'bob', 'carol'];
 
 export class Random {
@@ -38,9 +40,32 @@ export const askLike = (word: string, topic: number) => `like${word}t${topic.toS
 /** How many pages each kind has, the largest first. Mail lies in folders by month, everything else in one folder each. */
 const KINDS: [kind: string, folder: string, upTo: number][] = [['email', 'mail', 0.3], ['person', 'people', 0.48], ['atom', 'atoms', 0.64], ['note', 'notes', 0.76], ['company', 'companies', 0.86], ['meeting', 'meetings', 0.94], ['concept', 'concepts', 1]];
 
-export interface Made { source: SourceName; path: string; slug: string; isPrivate: boolean; title: string; topic: number; text: string; /** Each sentence's own word, and those of the private rows, which no search finds. */ words: string[]; hidden: string[] }
+const capital = (w: string) => w[0]!.toUpperCase() + w.slice(1);
+const FIRST = Array.from({ length: 400 }, (_, i) => capital(word(2000 + 37 * i)));
+/** Titles that very many pages of a real brain share. */
+const USUAL: Record<string, string[]> = { meeting: ['Weekly sync', 'Team meeting', 'Standup', 'Board meeting', 'Planning', 'Office hours', 'Review', 'Dinner'], note: ['Notes', 'Ideas', 'Todo', 'Untitled', 'Draft', 'Reading list'], email: ['Re: introduction', 'Re: invoice', 'Your receipt', 'Newsletter', 'Re: schedule'] };
+
+export interface Made { source: SourceName; path: string; slug: string; isPrivate: boolean; title: string; aliases: string[]; topic: number; text: string; /** Each sentence's own word, and those of the private rows, which no search finds. */ words: string[]; hidden: string[] }
 export class Brain {
-  constructor(readonly pages: number, readonly seed = 1) {}
+  /**
+   * `links`: how many a place in the text has that has any. `named`: people and companies have names and other names, many pages share a title, and
+   * the text speaks of people by name, as in a real brain.
+   */
+  constructor(readonly pages: number, readonly seed = 1, readonly links = 1, readonly named = false) {}
+  /** What a page is called in a `named` brain. Few people have the most common first names, and some share the whole name. */
+  called(i: number, kind: string): { title: string; aliases: string[] } | null {
+    const r = new Random(mix(i, this.seed + 5)), some = (n: number) => WORDS[Math.floor(n ** r.next() * WORDS.length / n) % WORDS.length]!;
+    if (kind === 'person') {
+      const first = FIRST[Math.floor(r.next() ** 2 * FIRST.length)]!, last = capital(some(30_000));
+      return { title: `${first} ${last}`, aliases: r.next() < 0.3 ? [first, `${first[0]}. ${last}`, `@${first.toLowerCase()}${i.toString(36)}`] : [] };
+    }
+    if (kind === 'company') { const a = capital(some(20_000)), b = capital(some(500)); return { title: `${a} ${b}`, aliases: r.next() < 0.3 ? [a, `${a[0]}${b[0]}${i.toString(36)}`.toUpperCase()] : [] }; }
+    if (kind === 'concept') return { title: capital(some(60_000)), aliases: [] };
+    const usual = USUAL[kind];
+    return usual && r.next() < 0.4 ? { title: usual[Math.floor(r.next() ** 2 * usual.length)]!, aliases: [] } : null;
+  }
+  /** Somebody whom the text speaks of. Most of it is about few. */
+  somebody(r: Random): number { for (;;) { const i = Math.floor(r.next() ** 3 * this.pages); if (this.place(i).kind === 'person') return i; } }
   /** Where a page is, without making it. */
   place(i: number) {
     const r = new Random(mix(i, this.seed));
@@ -54,14 +79,15 @@ export class Brain {
     const size = Math.min(2 << 20, Math.max(120, Math.exp(7.2 + 1.4 * r.gauss()))), words: string[] = [], hidden: string[] = [];
     const say = (into = words) => { const w = `${i.toString(36)}x${(words.length + hidden.length).toString(36)}`; into.push(w); return `${SAID[r.below(SAID.length)]} q${w}${r.next() < 0.3 ? ` ${topicWord(topic)}` : ''}.`; };
     const day = () => `202${r.below(7)}-${String(1 + r.below(12)).padStart(2, '0')}-${String(1 + r.below(28)).padStart(2, '0')}`;
-    const title = `${SAID[r.below(SAID.length)]!.split(' ').slice(0, 3).join(' ')} ${i.toString(36)}`;
-    const parts = [`---\ntitle: ${title}\ntype: ${kind}\ntags: [area-${r.below(30)}, ${topicWord(topic)}]\ndate: ${day()}\n${isPrivate && source !== 'vault' ? 'visibility: private\n' : ''}---\n# ${title}\n\n`];
+    const own = `${SAID[r.below(SAID.length)]!.split(' ').slice(0, 3).join(' ')} ${i.toString(36)}`, { title, aliases } = (this.named ? this.called(i, kind) : null) ?? { title: own, aliases: [] as string[] };
+    const parts = [`---\ntitle: ${title}\ntype: ${kind}\n${aliases.length > 0 ? `aliases: ${JSON.stringify(aliases)}\n` : ''}tags: [area-${r.below(30)}, ${topicWord(topic)}]\ndate: ${day()}\n${isPrivate && source !== 'vault' ? 'visibility: private\n' : ''}---\n# ${title}\n\n`];
     let length = parts[0]!.length;
     const add = (s: string) => { parts.push(s); length += s.length; };
     while (length < size * 0.85) {
       // Most links go to few pages.
-      const link = r.next() < 0.45 ? ` See [[${this.place(Math.floor(r.next() ** 3 * this.pages)).slug}]].` : '';
-      add(`${say()}${link}${r.next() < 0.25 ? '\n\n' : ' '}`);
+      const link = r.next() < 0.45 ? ` See ${Array.from({ length: this.links }, () => `[[${this.place(Math.floor(r.next() ** 3 * this.pages)).slug}]]`).join(', ')}.` : '';
+      const who = this.named && r.next() < 0.3 ? this.called(this.somebody(r), 'person')!.title : '';
+      add(`${who ? `${r.next() < 0.5 ? who : who.split(' ')[0]} ` : ''}${say()}${link}${r.next() < 0.25 ? '\n\n' : ' '}`);
     }
     if (r.next() < 0.05) {
       add('\n\n## Facts\n\n<!--- gbrain:facts:begin -->\n| # | claim | kind | confidence | visibility | notability | valid_from | valid_until | source | context |\n|---|-------|------|------------|------------|------------|------------|-------------|--------|---------|\n');
@@ -69,7 +95,7 @@ export class Brain {
       add('<!--- gbrain:facts:end -->\n');
     }
     if (size > 600) { add('\n\n## Timeline\n\n'); do add(`- **${day()}** | made up — ${say()}\n`); while (length < size); }
-    return { source, path, slug, isPrivate, title, topic, text: parts.join('').replace(/ +\n/g, '\n').trimEnd() + '\n', words, hidden };
+    return { source, path, slug, isPrivate, title, aliases, topic, text: parts.join('').replace(/ +\n/g, '\n').trimEnd() + '\n', words, hidden };
   }
 }
 
@@ -131,13 +157,13 @@ export async function write(root: string, brain: Brain): Promise<void> {
     run('git', ['reset', '-q', '--hard'], g.dir);
   }
   for (const g of gits.values()) run('git', ['tag', 'made'], g.dir);
-  writeFileSync(join(root, 'made.json'), JSON.stringify({ pages: brain.pages, seed: brain.seed }));
+  writeFileSync(join(root, 'made.json'), JSON.stringify({ pages: brain.pages, seed: brain.seed, links: brain.links }));
 }
 
 if (import.meta.main) {
-  const [root, pages, seed] = process.argv.slice(2);
-  if (!root || !(Number(pages) > 0)) { console.error('usage: bun scripts/rust-next-scale/brain.ts <new folder> <pages> [seed]'); process.exit(2); }
+  const [root, pages, seed, links] = process.argv.slice(2);
+  if (!root || !(Number(pages) > 0)) { console.error('usage: bun scripts/rust-next-scale/brain.ts <new folder> <pages> [seed] [links in a place, 5 for about 7 a page]'); process.exit(2); }
   const began = performance.now();
-  await write(root, new Brain(Number(pages), Number(seed ?? 1)));
+  await write(root, new Brain(Number(pages), Number(seed ?? 1), Number(links ?? 1)));
   console.log(JSON.stringify({ pages: Number(pages), seconds: Math.round((performance.now() - began) / 1000) }));
 }

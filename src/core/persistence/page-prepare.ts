@@ -13,10 +13,12 @@ import { isSyncMetafile, matchesAnyGlob } from '../sync.ts';
 import { syncExcludePatterns } from './sync-discovery.ts';
 import type { BrainEngine } from '../engine.ts';
 import type { GBrainConfig } from '../config.ts';
+import { withDigitsOf } from '../exact-json.ts';
 import type { Page, PageVersion } from '../types.ts';
 import { importFromContent, verifyPageReadable, type ParsedPage } from '../import-file.ts';
 import { classifyImportHold, comparableFrontmatter, frontmatterBodyOffset, frontmatterHoldMessageWithoutKeys, needsEmptyTimelineSentinel, parseMarkdown, resolveParsedSubtype, splitBody, serializePageToMarkdown, resolveSourceLocalFilePath, type ParsedMarkdown, type ParseOpts } from '../markdown.ts';
 import { alignWithStored } from './align-stored.ts';
+import { keepStoredFlushStart, trimBody } from '../trim-body.ts';
 import { keptWithoutTag, secretOnlyInRawText } from './kept-import-file.ts';
 import { assertLargePageReplacement, emptyOverwriteRefusal } from './large-page-guard.ts';
 import { readCanonicalAsImported } from '../frontmatter-inference.ts';
@@ -80,7 +82,7 @@ import { pipelined } from '../page-state/transactions.ts';
 import { overlayCanonicalBodies } from '../page-state/snapshot.ts';
 import { segmentedRevertRefusal } from '../page-state/versions.ts';
 import { bodyUnread, fenceBody, isSegmentedPage, pageBodyBytes, pageBodySegmentedError, withoutBody } from '../page-body/page-shape.ts';
-import { fileBodyDigests, overlaidFileBodyDigests, rawFileBodyDigests, storedBodyDigests, type ByteSource, type FileReading, type RegionDigests } from '../page-body/body-digests.ts';
+import { fileBodyDigests, flushRegions, overlaidFileBodyDigests, rawFileBodyDigests, storedBodyDigests, type ByteSource, type FileReading, type RegionDigests } from '../page-body/body-digests.ts';
 import { ledgerApplies, type BodyLedger } from '../page-body/segment-ledger.ts';
 import { inferredHeadPrefix } from '../page-body/streamed-import.ts';
 import { fenceTooLargeError } from '../page-body/read-range.ts';
@@ -123,7 +125,7 @@ import { parseFenceRepairReceipt } from '../fence-repair/receipt.ts';
 import { fenceRepairCommit, keptFrontmatterCommit, withNoteOf } from './effect-model.ts';
 import { withoutSafetyAssessments } from './reconcile-safety.ts';
 import { POLICY_KEYS } from './reconcile-additive.ts';
-import { keepFrontmatter } from './kept-frontmatter.ts';
+import { keepFrontmatter, withFileDigits } from './kept-frontmatter.ts';
 import { keepLeftOutLabels, labelEditRefused, readLabelEdit, spliceLabelLines, type LabelEdit } from './label-edit.ts';
 import { protectedReconcileKey } from './reconcile-merge.ts';
 import { PROTECTED_FRONTMATTER_KEYS } from '../frontmatter-recovery.ts';
@@ -311,7 +313,8 @@ export async function fileSnapshotDifference(engine: BrainEngine, slug: string, 
     // Withdrawal overlays intentionally precede physical mirroring.
     const actual = canonical({ ...parsed, frontmatter: withoutSafetyAssessments(parsed.frontmatter), type, ...bodies(await overlayCanonicalBodies(engine.executeRaw.bind(engine),
       stripMirroredRows(parsed.compiled_truth, strippedRows), stripMirroredRows(parsed.timeline ?? '', strippedRows), snapshot.withdrawals, { sourceId: snapshot.page.source_id, marker: snapshot.globalPurges, withdrawalMarker: snapshot.globalWithdrawals })) }, parsed.tags);
-    return expected.map(page => canonicalDifference(actual, page)).reduce((closer, keys) => keys.length < closer.length ? keys : closer);
+    // A long number the database has rounded is the file's own.
+    return expected.map(page => canonicalDifference(keepStoredFlushStart({ ...actual }, page), { ...page, frontmatter: withDigitsOf(actual.frontmatter, page.frontmatter) })).reduce((closer, keys) => keys.length < closer.length ? keys : closer);
   };
   const difference = async (content: string, inferred: boolean) => {
     const parsed = parseMarkdown(content, slug, { activePack });
@@ -346,7 +349,7 @@ export async function fileSnapshotDifference(engine: BrainEngine, slug: string, 
 function storedReadings<T extends Pick<Page, 'compiled_truth' | 'timeline'>>(page: T): T[] {
   if ((page.timeline ?? '').trim() || !needsEmptyTimelineSentinel(page.compiled_truth)) return [page];
   const split = splitBody(page.compiled_truth);
-  return [page, { ...page, compiled_truth: split.compiled_truth.trim(), timeline: split.timeline.trim() }];
+  return [page, { ...page, compiled_truth: trimBody(split.compiled_truth), timeline: trimBody(split.timeline) }];
 }
 /**
  * #8109: the file a write publishes over a canonical file that differs from the database only in frontmatter, or null
@@ -359,14 +362,14 @@ const SPLICE_REFUSED_KEYS = new Set([...PROTECTED_FRONTMATTER_KEYS, 'trust_tier'
 export async function frontmatterDriftWrite(engine: BrainEngine, slug: string, fileText: string, snapshot: PageSnapshot, content: string | null,
   activePack?: ParseOpts['activePack']): Promise<string | null> {
   snapshot = (await materializedSnapshot(engine, snapshot))!;
-  const file = parseMarkdown(fileText, slug, { activePack });
+  const file = keepStoredFlushStart(parseMarkdown(fileText, slug, { activePack }), snapshot.page);
   const type = importedFileType(file, snapshot.page, false);
   const bodies = await overlayCanonicalBodies(engine.executeRaw.bind(engine), file.compiled_truth, file.timeline ?? '', snapshot.withdrawals,
     { sourceId: snapshot.page.source_id, marker: snapshot.globalPurges, withdrawalMarker: snapshot.globalWithdrawals });
   const bare = (page: Parameters<typeof canonical>[0], tags: string[]) => digest(canonical({ ...page, frontmatter: {} }, tags));
   if (!storedReadings(snapshot.page).some(page => bare({ ...file, type, ...bodies }, file.tags) === bare(page, snapshot.tags))) return null;
   const fileFrontmatter = comparableFrontmatter(withoutSafetyAssessments(file.frontmatter));
-  const stored = comparableFrontmatter(withoutSafetyAssessments(snapshot.page.frontmatter ?? {}));
+  const stored = withDigitsOf(fileFrontmatter, comparableFrontmatter(withoutSafetyAssessments(snapshot.page.frontmatter ?? {})));
   const drifted = [...new Set([...Object.keys(fileFrontmatter), ...Object.keys(stored)])].filter(key => digest(fileFrontmatter[key] ?? null) !== digest(stored[key] ?? null));
   if (!drifted.length || drifted.some(key => POLICY_KEYS.has(key) || protectedReconcileKey(key) || SPLICE_REFUSED_KEYS.has(key))) return null;
   const head = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n/;
@@ -400,8 +403,10 @@ export function labelEditFile(slug: string, before: Buffer | FileBytes, content:
  * when its label lines cannot be edited as lines at all.
  */
 export function labelEditFit(slug: string, before: Buffer | FileBytes, content: string, edit: LabelEdit, snapshot: PageSnapshot, activePack?: ParseOpts['activePack']): string | { keys: string[] } {
+  const target = parseMarkdown(content, slug, { activePack });
   const read = (text: string, file: boolean) => {
     const parsed = parseMarkdown(text, slug, { activePack });
+    if (file) keepStoredFlushStart(parsed, target);
     // The type first: aligning a file's parse with the stored page also adds the stamps only the database holds to its frontmatter.
     const type = file ? importedFileType(parsed, snapshot.page, false) : parsed.type;
     return canonical({ ...parsed, frontmatter: withoutSafetyAssessments(parsed.frontmatter), type }, parsed.tags);
@@ -462,23 +467,29 @@ export async function segmentedFileMatches(engine: BrainEngine, slug: string, by
       return digest(canonical({ ...parsed, frontmatter: withoutSafetyAssessments(parsed.frontmatter), type }, parsed.tags))
         === digest(canonical({ ...withoutBody(snapshot.page), frontmatter: withoutSafetyAssessments(snapshot.page.frontmatter ?? {}), compiled_truth: storedDigests.truth, timeline: storedDigests.timeline }, snapshot.tags));
     };
-    if (!file.factsFence || !needsOverlay) {
+    const holds = async (regions: typeof file.regions) => {
+      if (!file.factsFence || !needsOverlay) {
+        stored ??= await storedBodyDigests(engine, Number(snapshot.page.id), ledger, between);
+        return same(regions === file.regions ? file.digests : await rawFileBodyDigests(bytes, reading, regions, between), stored);
+      }
+      const regionBytes = [...regions.truth, ...regions.timeline]
+        .reduce((n, piece) => n + ('text' in piece ? Buffer.byteLength(piece.text, 'utf8') : piece.end - piece.start), 0);
+      if (!strippedRows?.length && regionBytes === pageBodyBytes(snapshot.page)) {
+        storedRaw ??= await storedBodyDigests(engine, Number(snapshot.page.id), { withdrawals: [] }, between);
+        if (same(await rawFileBodyDigests(bytes, reading, regions, between), storedRaw)) return true;
+      }
+      const fileDigests = await overlaidFileBodyDigests(bytes, reading, regions, async text => {
+        const stripped = stripMirroredRows(text, strippedRows);
+        return ledgerApplies(ledger) ? (await overlayCanonicalBodies(engine.executeRaw.bind(engine), stripped, '',
+          ledger.withdrawals, { sourceId: snapshot.page.source_id, marker: ledger.globalPurges, withdrawalMarker: ledger.globalWithdrawals })).compiled_truth : stripped;
+      }, fence => fenceTooLargeError(slug, snapshot.page.source_id, fence), between);
       stored ??= await storedBodyDigests(engine, Number(snapshot.page.id), ledger, between);
-      return same(file.digests, stored);
-    }
-    const regionBytes = [...file.regions.truth, ...file.regions.timeline]
-      .reduce((n, piece) => n + ('text' in piece ? Buffer.byteLength(piece.text, 'utf8') : piece.end - piece.start), 0);
-    if (!strippedRows?.length && regionBytes === pageBodyBytes(snapshot.page)) {
-      storedRaw ??= await storedBodyDigests(engine, Number(snapshot.page.id), { withdrawals: [] }, between);
-      if (same(await rawFileBodyDigests(bytes, reading, file.regions, between), storedRaw)) return true;
-    }
-    const fileDigests = await overlaidFileBodyDigests(bytes, reading, file.regions, async text => {
-      const stripped = stripMirroredRows(text, strippedRows);
-      return ledgerApplies(ledger) ? (await overlayCanonicalBodies(engine.executeRaw.bind(engine), stripped, '',
-        ledger.withdrawals, { sourceId: snapshot.page.source_id, marker: ledger.globalPurges, withdrawalMarker: ledger.globalWithdrawals })).compiled_truth : stripped;
-    }, fence => fenceTooLargeError(slug, snapshot.page.source_id, fence), between);
-    stored ??= await storedBodyDigests(engine, Number(snapshot.page.id), ledger, between);
-    return same(fileDigests, stored);
+      return same(fileDigests, stored);
+    };
+    if (await holds(file.regions)) return true;
+    // As keepStoredFlushStart reads an inline page's file.
+    const flush = flushRegions(bytes, reading, file.regions);
+    return flush !== null && await holds(flush);
   };
   const raw = await matches({ prefix: new Uint8Array(0), skip: 0 }, false);
   if (raw === true || (raw !== 'invalid_utf8' && !strippedRows?.length && await holdsRenderedBody(engine, slug, bytes, snapshot, activePack, between))) return true;
@@ -665,6 +676,7 @@ async function compareFileTarget(engine: BrainEngine, row: Parameters<typeof pre
     // An inline page's file over the push-scan cap cannot hold its body (at most 24 MiB): drift, never read whole.
     const beforeUtf8 = !bodyUnread(snapshot.page) && before.length <= PUSH_SCAN_MAX_FILE_BYTES
       ? (before instanceof FileBytes ? Buffer.from(before.subarray()) : before).toString('utf8') : null;
+    if (beforeUtf8 !== null && typeof content === 'string') content = withFileDigits(beforeUtf8, content);
     const stripped = !snapshot.page.deleted_at ? options.mirrorStrippedRows : undefined;
     const matches = (bodyUnread(snapshot.page) ? await segmentedFileMatches(engine, row.slug, before, snapshot, importPath, options.activePack, options.between, stripped)
       : beforeUtf8 !== null && (await fileMatchesSnapshot(engine, row.slug, beforeUtf8, snapshot, importPath, options.activePack, stripped)
@@ -1129,9 +1141,9 @@ export async function prepareSegmentedTagMutation(engine: BrainEngine, row: Writ
 }
 
 /** The content_hash of a segmented page with `tags`: its stored body and frontmatter, resumed from the last live manifest row's midstate. */
-async function segmentedContentHash(engine: BrainEngine, snapshot: PageSnapshot, tags: string[]): Promise<string> {
+export async function segmentedContentHash(engine: BrainEngine, snapshot: PageSnapshot, tags: string[], frontmatter = snapshot.page.frontmatter): Promise<string> {
   const pageId = Number(snapshot.page.id);
-  const meta = { frontmatter: snapshot.page.frontmatter, tags };
+  const meta = { frontmatter, tags };
   const last = (await engine.readManifest(pageId)).at(-1);
   const resumed = last ? (() => { try { return ContentHashStream.fromState(last.hashState); } catch { return null; } })() : null;
   if (resumed && resumed.finish({ frontmatter: snapshot.page.frontmatter, tags: snapshot.tags }) === snapshot.page.content_hash) return resumed.finish(meta);

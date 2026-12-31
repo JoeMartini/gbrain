@@ -4,7 +4,8 @@
  * 1. Protects: `gbrain sources add <name> --kind google` goes on where the old brain stopped: one page for each item, with what somebody wrote on it, its
  *    private mark and what the old brain redacted, and what somebody purged on either side stays away. A page that was only deleted in the old brain comes
  *    back with its next message, as it did there, with its note and its mark.
- * 2. Fails when: a purged item comes back, a note or a mark is lost or doubled, everything is read again, or a setting that isn't there yet is taken over in silence.
+ * 2. Fails when: a purged item comes back, a note or a mark is lost or doubled, everything is read again, or a setting that isn't there yet is taken over in silence, or the owner
+ *    of a source that `gbrain sources add` refuses is sent to that command.
  * 3. Needs the built program: GBRAIN_TEST_RUST_NEXT_BIN is its absolute path. The old brain is PGLite.
  * 4. No production seam: the commands run as their own processes.
  */
@@ -42,6 +43,7 @@ const sync = async () => { const { out, all } = await gbrain(['sync', '--source'
 const TITLES = ['Kettle', 'Noted', 'Purged', 'Purged long ago', 'Deleted', 'Purged later', 'Trashed', 'Edited later', 'Trashed later', 'Private', 'Deleted noted', 'Deleted late', 'Restored', 'Deleted dated'];
 const TABLE = '## Facts\n\n<!--- gbrain:facts:begin -->\n| # | claim | kind | confidence | visibility | notability | valid_from | valid_until | source | context |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | Olga plans a surprise | fact | 0.9 | private | medium |  |  | chat |  |\n<!--- gbrain:facts:end -->\n';
 const slugs: Record<string, string> = {};
+const REFUSED = 'tiers: it gets no new mail, contacts or events here, because the rust-next engine doesn\'t have ingest tiers yet. Its pages stay. gbrain engine back ';
 
 describe.skipIf(!PROGRAM)('a Google source of a moved brain', () => {
   beforeAll(async () => {
@@ -72,7 +74,10 @@ describe.skipIf(!PROGRAM)('a Google source of a moved brain', () => {
     const old = new PGLiteEngine();
     await old.connect({ engine: 'pglite', database_path: join(home, '.gbrain', 'brain.pglite') });
     try { expect(await old.executeRaw("DELETE FROM page_purges WHERE content_hash LIKE 'item:%' AND slug = ANY($1::text[]) RETURNING 1", [[slugs['Purged long ago'], slugs['Dora Example']]])).not.toEqual([]); } finally { await old.disconnect(); }
-    expect(await ok(['engine', 'move', '--to', dir, '--leave-out', 'tasks'])).toContain('gbrain sources add mail --kind google');
+    const moved = await ok(['engine', 'move', '--to', dir, '--leave-out', 'tasks']);
+    expect(moved).toContain('gbrain sources add mail --kind google');
+    expect(moved).toContain(REFUSED);
+    expect(moved).not.toContain('gbrain sources add tiers');
   }, 300_000);
   afterAll(async () => { server.stop(true); await Bun.spawn([PROGRAM, 'stop', dir], { stdout: 'ignore', stderr: 'ignore' }).exited; rmSync(home, { recursive: true, force: true }); });
 
@@ -82,6 +87,18 @@ describe.skipIf(!PROGRAM)('a Google source of a moved brain', () => {
       expect([said.code === 0, said.all]).toEqual([false, expect.stringContaining(says)]);
     }
     expect(existsSync(join(dir, 'google'))).toBe(false);
+    const says = 'mail: it gets no new mail, contacts or events until you run gbrain sources add mail --kind google';
+    // This engine can't take the other one, so its owner hears why and what does help, not the command that was just refused.
+    const both = async () => [(await gbrain(['sync', '--no-embed'])).all, (await gbrain(['doctor', '--only', 'rust_upkeep'])).all];
+    for (const all of await both()) {
+      expect(all).toContain(says);
+      expect(all).toContain(REFUSED);
+      expect(all).toContain('gbrain sources archive tiers ends this reminder');
+      expect(all).not.toContain('gbrain sources add tiers');
+    }
+    await ok(['sources', 'archive', 'tiers']);
+    for (const all of await both()) expect([all.includes(says), all.includes('tiers: it gets')]).toEqual([true, false]);
+    await ok(['sources', 'restore', 'tiers']);
   }, 60_000);
 
   test('it goes on where the old brain stopped, and what was purged stays away', async () => {
@@ -93,6 +110,7 @@ describe.skipIf(!PROGRAM)('a Google source of a moved brain', () => {
     const fetched = mail.fetched.length, lists = [people.lists, events.lists];
     changed();
     const nothing = await sync();
+    expect((await gbrain(['doctor', '--only', 'rust_upkeep'])).all).not.toContain('mail: it gets no new');
     expect([nothing.saved, nothing.deleted, nothing.waiting, nothing.errors, mail.fetched.length, people.lists, events.lists]).toEqual([0, 0, 0, {}, fetched, ...lists]);
 
     TITLES.slice(0, 11).forEach((title, i) => more(`aa${i.toString(16)}`, `The second message of ${title}.`));
@@ -152,6 +170,7 @@ describe.skipIf(!PROGRAM)('a Google source of a moved brain', () => {
 
   test('the way back takes along what came from Google meanwhile, and the old engine goes on with it', async () => {
     expect(await ok(['engine', 'back'])).toContain('Everything that was saved');
+    expect(Object.keys(JSON.parse(readFileSync(join(home, '.gbrain', 'config.json'), 'utf8')))).not.toContain('google');
     const noted = await page(slugs.Noted!);
     expect([times(noted, 'The second message of Noted.'), times(noted, 'My note from before the move.')]).toEqual([1, 1]);
     for (const title of ['Kettle', 'Noted']) more(`aa${TITLES.indexOf(title)}`, `The third message of ${title}.`);

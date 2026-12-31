@@ -37,7 +37,8 @@ one of two texts. With `--json` it is `usage_counts` (`state`, `text`, `agent`).
   Turn it off with `gbrain telemetry off`.
 - **The question** (`off_until_yes`): counts are off, and only a yes turns them on.
   You are asked in Europe (every `Europe/*` time zone, Iceland, the Canaries, Madeira,
-  the Azores, the Faroes, Cyprus, Ceuta), when the time zone is UTC or unknown, and on
+  the Azores, the Faroes, Cyprus, Ceuta), in the EU's regions overseas (Guadeloupe,
+  Martinique, French Guiana, Saint Martin, Réunion, Mayotte), when the time zone is UTC or unknown, and on
   a machine that doesn't show it is somebody's own computer: a cloud machine, a
   container, WSL, Windows or hardware gbrain can't recognize. You are also asked when
   `GBRAIN_HOME` puts the brain outside `~/.gbrain`.
@@ -48,9 +49,13 @@ there until you turn them on yourself.
 Anything an earlier gbrain left means the install isn't new, and so does anything
 gbrain can't read: a `~/.gbrain`, a brain in the database, `GBRAIN_DATABASE_URL`, an
 agent already connected to a gbrain, a gbrain service, a brain in a folder of your home
-folder (`~/work/.gbrain`), a shell profile that names a `GBRAIN_` setting or says
-`DO_NOT_TRACK=1`. Nothing turns on there. CI, `DO_NOT_TRACK` and
-`GBRAIN_TELEMETRY=off` also keep it off.
+folder (`~/work/.gbrain`), a shell profile that names a `GBRAIN_` setting. Nothing
+turns on there, and nothing does in CI.
+
+`DO_NOT_TRACK=1` (in the environment or a shell profile) and `GBRAIN_TELEMETRY=off` in
+the environment keep the counts off on a new install, without a notice or a question.
+They change nothing else: setup still adds [GSkills](setup.md#gskills), whose counts
+stay off too.
 
 The shell profiles gbrain reads are `.zshenv`, `.zprofile`, `.zshrc` and `.zlogin` in
 your home folder, in `~/.config/zsh` and in the folder `ZDOTDIR` names (in the

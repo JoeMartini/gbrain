@@ -4,19 +4,21 @@
 //! whoever made it. The store follows what others commit, and is made again from the repositories and the small file beside it if it's gone.
 #![forbid(unsafe_code)]
 
+mod folders;
 mod moves;
 mod work;
 
 pub use moves::Move;
 pub use work::Synced;
 
+use gbrain_contract::side_by_side;
 use gbrain_git::{Base, Bytes, File, Remote, Repo, Save, Step, Who};
 use gbrain_records::access::Access;
 use gbrain_records::beside::{self, AllWaiting, Held, Waiting};
 use gbrain_records::engine::{self, Check, Engine};
 use gbrain_records::files::{OnDisk, Pages};
 use gbrain_records::rebuild::Rebuild;
-use gbrain_records::rows::{Page, Saving, Withdrawal};
+use gbrain_records::rows::{Loose, Page, Saving, Withdrawal};
 use gbrain_records::store::{Called, Error, Result};
 use gbrain_records::withdrawals::FOLDER;
 use serde::{Deserialize, Serialize};
@@ -39,6 +41,16 @@ pub struct Place {
     pub branch: String,
     #[serde(default)]
     pub push: Push,
+    /// Folders in it whose pages are saved and never go to Git, such as `raw/`, when the brain moved here. They count only while no `gbrain.yml` there says
+    /// it, because it's gone or can't be read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stay_out: Vec<String>,
+    /// Files of pages that stay out of Git which another program wrote into the folder, by their hash. A page that goes to Git takes the place of its own.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left: BTreeMap<String, String>,
+    /// Commits that the program that had this source before knows its remote to have had.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remote_had: Vec<String>,
 }
 /// Where a source's commits are sent. That's the user's choice, also if the repository has a remote.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,7 +296,7 @@ impl Source {
         ))
     }
     fn at(p: &Place, step: &Step) -> Result<Self> {
-        let repo = Repo::open(&p.root, &p.branch, step.clone())?;
+        let repo = Repo::open(&p.root, &p.branch, step.clone())?.with_left(p.left.clone()).with_had(p.remote_had.clone());
         let now = Now {
             pushes: p.push != Push::Never,
             skipped_hooks: repo.skipped_hooks()?,
@@ -301,25 +313,45 @@ impl Source {
             older: Mutex::default(),
             deleted: Mutex::default(),
         };
-        source.now.lock().unwrap().push = source.find_remote().err();
+        source.now.lock().unwrap().push = match source.find_remote() {
+            Ok(Some(remote)) => source.repo.was_replaced(&remote).unwrap_or_else(|e| Some(e.to_string())),
+            other => other.err(),
+        };
         Ok(source)
     }
 }
 impl Brain {
     /// Opens the brain in `dir`, or makes its store first if there is none: the first time, or because it was deleted.
     pub fn open(dir: &Path, places: &[Place], o: &Options) -> Result<Self> {
+        let brain = Self::on(dir, Engine::if_whole(dir, &o.engine)?, places, o)?;
+        brain.go();
+        Ok(brain)
+    }
+    /// The same with a store that is open already, or `None` if it has to be made. Nothing looks what others commit until `go`, so whoever still reads the
+    /// whole store has the disk for himself.
+    pub fn on(
+        dir: &Path,
+        engine: Option<Engine>,
+        places: &[Place],
+        o: &Options,
+    ) -> Result<Self> {
         let Some(pages) = o.engine.pages.clone() else {
             return refuse(
                 "no_pages: a brain that follows Git needs something that reads its files",
             );
         };
         let (mut sources, mut gone, mut first) = (BTreeMap::new(), BTreeMap::new(), None);
-        for p in places {
+        let mut names = BTreeSet::new();
+        if let Some(p) = places.iter().find(|p| !names.insert(&p.source)) {
+            return refuse(format!("same_source_twice: {}", p.source));
+        }
+        // Git is asked a few things about each, which takes a while.
+        let opened = side_by_side(places.len(), |n| {
+            Ok::<_, Error>(Source::at(&places[n], &o.step))
+        })?;
+        for (p, opened) in places.iter().zip(opened) {
             let name = p.source.clone();
-            if sources.contains_key(&name) || gone.contains_key(&name) {
-                return refuse(format!("same_source_twice: {name}"));
-            }
-            match Source::at(p, &o.step) {
+            match opened {
                 Ok(source) => drop(sources.insert(name, Arc::new(source))),
                 Err(e) => {
                     gone.insert(name, (p.clone(), e.to_string()));
@@ -328,15 +360,14 @@ impl Brain {
             }
         }
         // Without all repositories a store that is made again would lack pages, and nobody would know.
-        if !Rebuild::has_store(dir)
+        if engine.is_none()
             && let Some(why) = first
         {
             return Err(why);
         }
-        if let Some(mut r) = Rebuild::begin(dir, &o.engine)? {
-            if let Some(why) = first {
-                return Err(why);
-            }
+        if engine.is_none()
+            && let Some(mut r) = Rebuild::begin(dir, &o.engine)?
+        {
             for s in sources.values() {
                 if let Some(head) = s.repo.head()? {
                     let changed = s.repo.changed(None, &head)?;
@@ -357,7 +388,7 @@ impl Brain {
             r.finish()?;
         }
         let inner = Arc::new(Inner {
-            engine: Engine::with(dir, &o.engine)?,
+            engine: engine.map_or_else(|| Engine::with(dir, &o.engine), Ok)?,
             pages,
             sources: sources.into(),
             gone: gone.into(),
@@ -366,17 +397,19 @@ impl Brain {
             news: Mutex::default(),
             wake: Condvar::new(),
         });
-        let brain = Self {
+        Ok(Self {
             inner,
             threads: Mutex::default(),
             every: o.every,
             push: o.push,
             step: o.step.clone(),
-        };
-        for name in brain.sources() {
-            brain.start(&name);
+        })
+    }
+    /// From now on it looks what others commit, and commits what waits. Once, after `on`.
+    pub fn go(&self) {
+        for name in self.sources() {
+            self.start(&name);
         }
-        Ok(brain)
     }
     /// Whether the repository of this source is there. One that was gone is looked for again.
     pub fn is_there(&self, name: &str) -> Result<()> {
@@ -606,9 +639,7 @@ impl Inner {
     fn state(&self, all: &AllWaiting, n: u64, w: &Waiting, go: &BTreeSet<String>) -> State {
         if let Some(why) = w.held {
             State::Held(why)
-        } else if !go.contains(&w.saving.source)
-            && beside::private(all, &w.saving.source).contains(&n)
-        {
+        } else if beside::kept_out(all, &w.saving.source, go).contains(&n) {
             State::Private
         } else {
             let s = self.source(&w.saving.source).ok();
@@ -732,7 +763,19 @@ impl Inner {
         answer: Value,
         check: &dyn Fn(&Access) -> Result<()>,
     ) -> Result<Known> {
-        self.save_or_restore(source, save, answer, check, false)
+        self.save_and_end(source, save, None, answer, check)
+    }
+    /// The same, with what it does to facts that no file has.
+    pub fn save_and_end(
+        &self,
+        source: &str,
+        save: Save,
+        loose: Option<Loose>,
+        answer: Value,
+        check: &dyn Fn(&Access) -> Result<()>,
+    ) -> Result<Known> {
+        let it = Saving { answer, loose, ..Saving::new(source, save) };
+        self.save_or_restore(it, check)
     }
     /// The same, for files that are deleted now: what they last said may be in Git's history alone, and may be there again.
     pub fn restore(
@@ -742,24 +785,24 @@ impl Inner {
         answer: Value,
         check: &dyn Fn(&Access) -> Result<()>,
     ) -> Result<Known> {
-        self.save_or_restore(source, save, answer, check, true)
+        let it = Saving { answer, restores: true, ..Saving::new(source, save) };
+        self.save_or_restore(it, check)
     }
     fn save_or_restore(
         &self,
-        source: &str,
-        mut save: Save,
-        answer: Value,
+        mut it: Saving,
         check: &dyn Fn(&Access) -> Result<()>,
-        restores: bool,
     ) -> Result<Known> {
+        let (source, restores) = (&*it.source.clone(), it.restores);
+        let save = &mut it.save;
         save.check().or_else(refuse)?;
         self.ask(check)?;
         let s = &*self.source(source)?;
         self.has_its_own(s)?;
         let mut round = None;
         let _locks = loop {
-            let locks = self.lock(files_of(source, &save));
-            if round.is_some() || !self.may_open(source, &save) {
+            let locks = self.lock(files_of(source, save));
+            if round.is_some() || !self.may_open(source, save) {
                 break locks;
             }
             // An older save of the file can be on its way to Git, and this one is made on what Git has.
@@ -767,7 +810,7 @@ impl Inner {
             round = Some(s.one.lock().unwrap());
             self.catch_up(s)?;
         };
-        if let Some(known) = self.asked_before(source, &save)? {
+        if let Some(known) = self.asked_before(source, save)? {
             return Ok(known);
         }
         self.free(s)?;
@@ -806,11 +849,6 @@ impl Inner {
             let all = v.unchecked().withdrawals_about(source, &from)?;
             self.go_along(all, &from, (source, &to), &mut save.files)?;
         }
-        let mut it = Saving {
-            answer,
-            restores,
-            ..Saving::new(source, save)
-        };
         let apart = self.mark(s, &mut it, &old)?;
         self.write(&it, apart.as_slice(), check)
     }
@@ -836,15 +874,19 @@ impl Inner {
     ) -> Result<Option<Saving>> {
         let v = self.engine.store.snapshot()?;
         let at = self.followed(&it.source)?;
-        let all_go = self.for_private().contains(&it.source);
+        let go = self.for_private();
+        let all_go = go.contains(&it.source);
+        let folders = s.kept_out();
+        let access = self.engine.store.newest().access.clone();
         let mut withdrawn = Vec::new();
         for f in &mut it.save.files {
             let was = f.from.as_ref().unwrap_or(&f.path);
             // Whether it's in a save that waits and never goes to Git, and is there.
-            let waits = self.engine.look(|all| {
-                let private = beside::private(all, &it.source);
-                let newest = newest_save(all, &it.source, was).filter(|n| private.contains(&n.0));
-                newest.map(|n| n.2.is_some())
+            let (waits, was_open) = self.engine.look(|all| {
+                let out = beside::kept_out(all, &it.source, &go);
+                let newest = newest_save(all, &it.source, was).filter(|n| out.contains(&n.0));
+                let deleted_open = newest.filter(|(_, w, now)| now.is_none() && w.saving.beside.contains(was) && !w.saving.private.contains(was));
+                (newest.map(|n| n.2.is_some()), deleted_open.is_some())
             });
             let hidden = waits.is_some();
             if f.path.starts_with(FOLDER) {
@@ -893,6 +935,8 @@ impl Inner {
             let page =
                 (was_slug.as_ref()).map(|slug| v.unchecked().page_from(&it.source, slug, was));
             let page = page.transpose()?.flatten();
+            let slug = self.pages.slug(&f.path).filter(|_| f.bytes.is_some());
+            let is_closed = slug.is_some_and(|slug| access.is_closed(&it.source, &slug));
             // The store knows nothing of a file that is no page.
             let other = was_slug.is_none() && waits == Some(true);
             let is_there = page.is_some() || other;
@@ -908,24 +952,32 @@ impl Inner {
                     None => false,
                 };
             }
-            if says == Some(true) || is_private && says.is_none() {
+            if says == Some(true) || is_private && says.is_none() || is_closed {
                 // A store that is made again knows it only from the file.
-                if says.is_none() && f.bytes.is_some() {
+                if says != Some(true) && f.bytes.is_some() {
                     return refuse(format!(
                         "mark_missing: {} is private, and its text has to say so",
                         f.path
                     ));
                 }
                 it.private.push(f.path.clone());
+                it.beside.extend(folders.keeps(f).then(|| f.path.clone()));
                 continue;
             }
             let is_taken = f.from.is_some()
                 && self.engine.look(|all| {
-                    let private = beside::private(all, &it.source);
-                    newest_save(all, &it.source, &f.path).is_some_and(|n| private.contains(&n.0))
+                    let out = beside::kept_out(all, &it.source, &go);
+                    newest_save(all, &it.source, &f.path).is_some_and(|n| out.contains(&n.0))
                 });
             let is_open = page.as_ref().is_some_and(|p| !p.1.is_private());
-            if waits == Some(false) && is_open && !all_go {
+            // Its page is or was open and Git doesn't get it, or has another text of it on purpose. A change of it doesn't publish that.
+            let stays_out = !is_private && (waits == Some(true) && is_open || was_open && page.is_none());
+            let is_kept = folders.keeps(f) && !is_taken && (page.is_some() || !hidden);
+            if is_kept && !is_private || stays_out && f.bytes.is_some() && f.from.is_none() {
+                it.beside.push(f.path.clone());
+                continue;
+            }
+            if waits == Some(false) && is_open {
                 return refuse(format!("changed_meanwhile: {was}"));
             }
             if f.bytes.is_some() && (hidden && !is_there || is_taken) {
@@ -943,7 +995,7 @@ impl Inner {
             {
                 claims.retain(|c| !t.private.contains(c));
             }
-            if !claims.is_empty() && !all_go {
+            if !claims.is_empty() && !all_go && !is_kept {
                 names.extend(f.from.clone());
                 let there = self.claims_in_git(s, &it.source, at.as_deref(), &names)?;
                 if claims.iter().any(|c| !there.contains(c)) {
@@ -968,6 +1020,12 @@ impl Inner {
                     .zip(&there)
                     .find(|(_, b)| b.is_some())
                     .map(|(n, _)| n);
+                if stays_out && name.is_none() {
+                    // It's deleted, and Git never had it.
+                    it.beside.push(f.path.clone());
+                    continue;
+                }
+                it.beside.extend(is_kept.then(|| f.path.clone()));
                 // Git may have an edit since that the page doesn't have.
                 let from = self.engine.look(|all| made_from(all, &it.source, &names));
                 let from = from.or(at.clone().map(Base::Commit));
@@ -980,7 +1038,7 @@ impl Inner {
         it.save.files.retain(|f| {
             f.bytes.is_some() || f.base != Base::Nothing || !it.opens.contains(&f.path)
         });
-        let on_private = !it.private.is_empty();
+        let on_private = !it.private.is_empty() || !it.beside.is_empty();
         let mut secret = Vec::new();
         for (path, w, hidden) in withdrawn {
             let w = w.map(|w| self.is_secret(s, it, at.as_deref(), &w));

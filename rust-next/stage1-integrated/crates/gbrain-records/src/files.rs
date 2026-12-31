@@ -3,12 +3,13 @@
 //! A file with a name of its own is a page. Of two files with one name, the one that was there first has it, and the other is noted as `Unread` until
 //! it can have it. So is a file whose text can't be read. Its page, if there was one, stays as it was.
 
-use crate::beside::{self, Held};
+use crate::beside::{self, AllWaiting, Held};
 use crate::change::{date_and_time, purged_text, stay_private};
 use crate::follow::{Commit, Content, File, Followed, Outcome, Since};
 use crate::goes_along::Place;
+use crate::load::row_num;
 use crate::rows::{
-    Before, Body, Chunk, Link, Older, Page, Saving, TimelineEntry, Unread, Withdrawal,
+    Before, Body, Chunk, Fact, Link, Loose, NewRow, Older, Page, Saving, TimelineEntry, Unread, Withdrawal,
 };
 use crate::store::{
     Called, Error, IDEMPOTENCY_CONFLICT, Reader, Result, STORE, Tables, WAITS, Writer, hex, key,
@@ -16,8 +17,9 @@ use crate::store::{
 };
 use crate::withdrawals::FOLDER;
 use gbrain_git::{InGit, Save};
+use redb::ReadableTable;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Reads files. The store doesn't know what they look like.
 pub trait Pages: Send + Sync {
@@ -92,6 +94,8 @@ pub struct OnDisk {
     pub was: Option<String>,
     /// The file it was moved from said in Git that it's private.
     pub was_private: bool,
+    /// The page of `from` stays where it is, so this file is another page. It's as private as that one was in Git.
+    pub is_apart: bool,
     /// When it was first and last changed, in seconds since 1970, as far as Git's commits or the save say. Otherwise it's from when it is read. A store that
     /// only goes on to a newer commit takes the time when it does so for the last.
     pub times: Option<(u64, u64)>,
@@ -99,6 +103,8 @@ pub struct OnDisk {
 /// How many older texts of a file are kept in mind, and for how many days.
 const OLDER: (usize, u64) = (10, 7);
 const HAS_THE_NAME: &str = " has the name ";
+/// Its page is there with another text, and somebody said that the file counts.
+const COUNTS: &str = "it counts, and it wasn't read yet";
 /// What Git has since the commit that the store is at.
 #[derive(Clone, Debug, Default)]
 pub struct Head {
@@ -121,6 +127,7 @@ pub(crate) struct Read {
     slug: String,
     from: Option<String>,
     was_private: bool,
+    is_apart: bool,
     pub now: Option<std::result::Result<Text, String>>,
     /// It isn't a page then. `Ok(None)`: it's gone.
     withdrawal: Option<std::result::Result<Option<Withdrawal>, String>>,
@@ -138,6 +145,7 @@ pub(crate) fn read(pages: &dyn Pages, source: &str, files: &[OnDisk]) -> Vec<Rea
                 slug: String::new(),
                 from: None,
                 was_private: false,
+                is_apart: false,
                 now: None,
                 withdrawal,
             });
@@ -156,6 +164,7 @@ pub(crate) fn read(pages: &dyn Pages, source: &str, files: &[OnDisk]) -> Vec<Rea
             path: f.path.clone(),
             from: f.from.clone(),
             was_private: f.was_private,
+            is_apart: f.is_apart,
         })
     };
     files.iter().filter_map(one).collect()
@@ -195,6 +204,7 @@ impl Saving {
             save,
             opens: Vec::new(),
             private: Vec::new(),
+            beside: Vec::new(),
             undone: false,
             restores: false,
             answer: Value::Null,
@@ -203,6 +213,7 @@ impl Saving {
             moved_from: None,
             after: String::new(),
             frees: Vec::new(),
+            loose: None,
         }
     }
 }
@@ -215,11 +226,13 @@ impl<T: Tables> Reader<T> {
         all.sort_by(|a, b| a.1.path.cmp(&b.1.path));
         Ok(all.into_iter().map(|u| u.1).collect())
     }
-    /// Files that aren't pages because another one had the name, which nobody has any more.
+    /// Files that aren't pages because another one had the name, which nobody has any more, and those that count and weren't read yet.
     pub fn can_be_read_now(&self, source: &str) -> Result<Vec<String>> {
         let mut out = Vec::new();
         for u in self.unread(source)? {
-            if u.why.contains(HAS_THE_NAME) && self.page_at(source, &u.slug)?.is_none() {
+            if u.why == COUNTS
+                || u.why.contains(HAS_THE_NAME) && self.page_at(source, &u.slug)?.is_none()
+            {
                 out.push(u.path);
             }
         }
@@ -250,9 +263,46 @@ impl<T: Tables> Reader<T> {
         let row = page.map_or(Ok(None), |p| self.get::<Page>(p, 0))?;
         Ok(page.zip(row).filter(|(_, r)| r.path == path))
     }
-    /// Whether this save isn't in Git yet, and if so, whether it's held.
-    pub(crate) fn waits_for_git(&self, id: &str) -> Result<Option<Option<Held>>> {
-        Ok(self.found(&self.waits_key(id))?.map(Held::of))
+    /// The fact that this row is, and when it began, or that of the earlier row that says the same.
+    fn fact_in_row(
+        &self,
+        source: &str,
+        by: &NewRow,
+        pages: &dyn Pages,
+    ) -> Result<Option<(u64, String)>> {
+        let page = pages.slug(&by.path).map(|slug| self.page_from(source, &slug, &by.path));
+        let Some((page, _)) = page.transpose()?.flatten() else {
+            return Ok(None);
+        };
+        let mut same = None;
+        for id in self.facts_of(page)? {
+            let Some(f) = self.get::<Fact>(id, 0)?.filter(|f| f.page == page && f.in_file) else {
+                continue;
+            };
+            match row_num(&f.kept) {
+                Some(row) if row == by.row => return Ok(Some((id, f.valid_from))),
+                Some(row) if row == by.same => same = Some((id, f.valid_from)),
+                _ => (),
+            }
+        }
+        Ok(same)
+    }
+    /// Takes out those that Git has by now, and says of the others whether they are held. Every private page is one of them, so all that the store knows of
+    /// is read in one go and not one by one.
+    pub(crate) fn still_wait(&self, all: &mut AllWaiting) -> Result<()> {
+        let mut known = HashMap::new();
+        for item in self.t.lookup().range(&[WAITS][..]..&[WAITS + 1][..])? {
+            let (k, held) = item?;
+            known.insert(k.value().to_vec(), Held::of(held.value()));
+        }
+        all.retain(|_, w| match known.get(&self.waits_key(&w.saving.save.id)) {
+            Some(held) => {
+                w.held = *held;
+                true
+            }
+            None => false,
+        });
+        Ok(())
     }
     fn waits_key(&self, id: &str) -> Vec<u8> {
         key(WAITS, &[&self.names.hash(&["waits", id])])
@@ -373,6 +423,9 @@ impl Writer<'_> {
             }
             all.push(json!({ "page": d.page, "slug": f.slug }));
         }
+        if let Some(loose) = &s.loose {
+            self.end_loose(&s.source, loose, pages, &date_and_time(at), lsn)?;
+        }
         for id in &s.save.settles {
             self.lands(id)?;
         }
@@ -380,6 +433,45 @@ impl Writer<'_> {
             self.note(&self.r.waits_key(&s.save.id), Held::number(None))?;
         }
         Ok(answer(all, purged))
+    }
+
+    /// Once the save's files are read, so the row that takes their place is there.
+    fn end_loose(
+        &mut self,
+        source: &str,
+        loose: &Loose,
+        pages: &dyn Pages,
+        at: &str,
+        lsn: u64,
+    ) -> Result<()> {
+        let quicker = |what: &str| refuse(format!("changed_meanwhile: {what}"));
+        let by = match &loose.by {
+            None => None,
+            Some(by) => match self.r.fact_in_row(source, by, pages)? {
+                // Somebody forgot the same words meanwhile. Without what takes its place, nothing ends.
+                None if !self.again => return quicker(&by.path),
+                None => return Ok(()),
+                by => by,
+            },
+        };
+        for id in &loose.facts {
+            let Some(by) = &by else {
+                self.drop_fact(*id)?;
+                continue;
+            };
+            // The page's file says it now, and it's still the same fact.
+            if by.0 == *id {
+                continue;
+            }
+            match self.believed(*id) {
+                // Somebody was quicker.
+                Err(Error::Refused(_)) if !self.again => return quicker(&format!("fact {id}")),
+                Err(Error::Refused(_)) => {}
+                Err(e) => return Err(e),
+                Ok(_) => drop(self.end_fact_alone(*id, (by.0, &by.1), at, lsn)?),
+            }
+        }
+        Ok(())
     }
 
     /// The page of this file is in another source from now on. Gives its number, or 0 if there is none.
@@ -585,7 +677,8 @@ impl Writer<'_> {
             let there = self.r.page_at(source, &r.slug)?;
             let there = there.map_or(Ok(None), |p| self.r.get::<Page>(p, 0))?;
             let has_newer = there.is_some_and(|p| p.path != *from && p.waits > save(&r.path));
-            if has[&r.slug] == r.path
+            if !r.is_apart
+                && has[&r.slug] == r.path
                 && matches!(r.now, Some(Ok(_)))
                 && (save(&r.path) == 0 || !has_newer)
                 && self.r.page_from(source, slug, from)?.is_some()
@@ -629,6 +722,9 @@ impl Writer<'_> {
                     }
                     let mut now = text.content;
                     now.page.path.clone_from(&r.path);
+                    if self.access.is_closed(source, &r.slug) {
+                        stay_private(&mut now.page);
+                    }
                     let from = r.from.filter(|f| moved.contains(f));
                     out.push(File {
                         from: from.map(|f| slug_of[&f].clone()).filter(|f| *f != r.slug),
@@ -729,6 +825,8 @@ impl Writer<'_> {
                 self.add_to_answer(&s.id, "commit", s.commit.clone().into())
             }
             Ok(None) => {
+                // One that came with a copy waits though nobody asked for it here. Left waiting, it would be committed again over whatever was saved since.
+                self.lands(&s.id)?;
                 let answer = json!({ "commit": s.commit, "source": source, "asked": s.asked });
                 self.answer(&s.id, &payload, lsn, &answer)
             }
@@ -777,7 +875,8 @@ impl Writer<'_> {
             // The save that opened it waits, so what Git has isn't open.
             let is_opened = page.as_ref().is_some_and(|p| p.waits > save(path)) && r.was_private;
             // As in `as_pages`. A newer save that waits keeps its page there, and Git's text comes to that one once the save is held.
-            let goes_along = matches!(r.now, Some(Ok(_)))
+            let goes_along = !r.is_apart
+                && matches!(r.now, Some(Ok(_)))
                 && !is_opened
                 && old.waits <= save(&r.path)
                 && page.map_or(Ok(false), |p| self.r.stays_out(&p).map(|out| !out))?;
@@ -823,6 +922,10 @@ impl Writer<'_> {
         }
         Ok(())
     }
+    /// What this file says is read by the next round, whatever its page says now.
+    pub fn file_counts(&mut self, source: &str, path: &str, slug: &str) -> Result<()> {
+        self.unread(source, path, slug, false, COUNTS.into())
+    }
     fn unread(
         &mut self,
         source: &str,
@@ -856,7 +959,7 @@ impl Writer<'_> {
         self.put(STORE, at, &Unread { why, ..u })?;
         Ok(did)
     }
-    fn read_again(&mut self, source: &str, path: &str) -> Result<()> {
+    pub(crate) fn read_again(&mut self, source: &str, path: &str) -> Result<()> {
         let at = self.r.id_of(&["unread", source, path]);
         self.drop_row::<Unread>(STORE, at).map(|_| ())
     }

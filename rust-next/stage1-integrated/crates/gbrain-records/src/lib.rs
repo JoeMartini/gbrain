@@ -7,6 +7,8 @@
 #![forbid(unsafe_code)]
 
 pub mod access;
+pub mod backup;
+pub mod backups;
 pub mod beside;
 mod change;
 pub use change::date_and_time;
@@ -22,6 +24,7 @@ mod names;
 mod private_texts;
 pub mod reads;
 pub mod rebuild;
+pub mod reload;
 pub mod rows;
 mod saved;
 pub mod store;

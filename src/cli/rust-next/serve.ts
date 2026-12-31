@@ -16,12 +16,13 @@ import { exitAfterStdoutDrains, installStdioShutdownTriggers, mcpStdioTransport,
 import { VERSION } from '../../version.ts';
 import { httpTokens } from './auth.ts';
 import { hold, rustNextConfig, START_MS, stillStarting, type RustNextConfig } from './client.ts';
+import { aboutBackups } from '../../core/rust-next/backup-settings.ts';
 import { rustNextRefusal } from '../../core/rust-next/refusal.ts';
+import { forPart } from '../../core/search/rerank-parts.ts';
 import { keepEmbedded, lacksEmbeddings } from './embed.ts';
 import { commandTools, isCommand, isRead, runRustNextCommand, type Key } from './save.ts';
-import { budgetMcpRecallResult } from '../../mcp/recall-inline-budget.ts';
-import { DEFAULT_ANSWER_BYTES, MAX_ANSWER_BYTES, namesSize } from '../../core/search/answer-size.ts';
-import { armsOf, noticesOf, pinnedSource, runRustNextQuery, runRustNextSearch, type Caller } from './query.ts';
+import { fitCommand, fitRecall, fitSearch, takePlace } from './fit.ts';
+import { armsOf, pinnedSource, runRustNextQuery, runRustNextSearch, type Caller } from './query.ts';
 import { runRustNextRecall } from './recall.ts';
 import { answerHooks } from './hooks.ts';
 import { isLinksOp, runRustNextLinks, runRustNextWhoami } from './links.ts';
@@ -32,10 +33,12 @@ const SOURCES = {
   source_id: { type: 'string', description: 'Only this source. __all__: every one you can read.' },
   source_ids: { type: 'array', items: { type: 'string' }, description: 'Only these sources.' },
 };
+const cursor = { type: 'string', description: 'From the "Next part" line.' };
 const FOUND = {
+  cursor,
   offset: { type: 'integer', description: 'Results to skip.' },
   types: { type: 'array', items: { type: 'string' }, description: 'Only pages of these types.' },
-  since: { type: 'string', description: 'Only pages about this day or later: YYYY-MM-DD or 7d/2w/1y. Turn "last year" into since and until.' },
+  since: { type: 'string', description: 'Only pages about this day or later: YYYY-MM-DD or 7d/2w/1y. A page without a date counts by the day it was made. Turn "last year" into since and until.' },
   until: { type: 'string', description: 'Only pages about this day or earlier.' },
   fields: { type: 'string', enum: ['lean', 'full'], description: 'lean (default) or full.' },
   explain: { type: 'boolean', description: 'Show which search found each result, and at which rank.' },
@@ -73,6 +76,7 @@ const TOOLS = [
     budget_tokens: { type: 'integer', description: 'Most tokens of facts and pages.' },
     budget_policy: { type: 'string', enum: ['facts_first', 'query_first'], description: 'What the budget goes to first. Default facts_first.' },
     max_chars: { type: 'integer', description: 'Most characters of the whole answer.' },
+    cursor,
     ...SOURCES,
   }),
   reads('list_pages', 'The pages you can read, by when they changed or by name, without their text. What changed lately: leave out sort. To walk all of them: sort: "updated_asc", and then the updated_at_iso, slug and source_id of the last row.', {
@@ -170,6 +174,7 @@ function current(config: GBrainConfig): GBrainConfig {
 
 function server(started: GBrainConfig, caller: Caller, key: Key, { transport, header, pinned, keyed }: { transport: Transport; header?: string; pinned?: string; keyed?: string }): Server {
   const mcp = new Server({ name: 'gbrain', version: VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  const who = JSON.stringify([caller, key]);
   mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...TOOLS, ...commandTools(key)] }));
   mcp.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     running++;
@@ -181,7 +186,9 @@ function server(started: GBrainConfig, caller: Caller, key: Key, { transport, he
       await ready();
       const config = current(started);
       if (!isSearch) {
-        const answer = await runRustNextCommand(config, caller, { program: mcp.getClientVersion()?.name, ...key }, params.name, params.arguments ?? {});
+        const run = (args: Record<string, unknown>) => runRustNextCommand(config, caller, { program: mcp.getClientVersion()?.name, ...key }, params.name, args);
+        const asked = params.arguments ?? {};
+        const answer = await fitCommand(params.name, asked, await run(asked), run);
         if (params.name === 'remember' && pinned !== undefined && answer.source_id !== pinned) {
           answer.notices = [...(answer.notices as object[] | undefined ?? []), { code: 'saved_elsewhere', why: `This fact is in the source ${answer.source_id}, and questions here go only to ${pinned}. To find it, ask with source_id: ${answer.source_id}.` }];
         }
@@ -189,13 +196,10 @@ function server(started: GBrainConfig, caller: Caller, key: Key, { transport, he
         return { content: [{ type: 'text' as const, text: JSON.stringify(answer) }] };
       }
       if (params.name === 'recall') {
-        const { answer, notices, meta } = await runRustNextRecall(config, caller, params.arguments ?? {}, pinned);
-        if (meta && lacksEmbeddings(meta)) unembedded();
-        // As on the other engines, an answer is as long as a client shows it.
-        const asked = params.arguments ?? {};
-        const room = (namesSize(asked) ? MAX_ANSWER_BYTES : DEFAULT_ANSWER_BYTES) - notices.reduce((n, text) => n + Buffer.byteLength(text), 1_000);
-        const shown = budgetMcpRecallResult(answer, asked, { remote: true, maxBytes: room, wholeRows: namesSize(asked) });
-        return { content: [JSON.stringify(shown), ...notices].map(text => ({ type: 'text' as const, text })), ...(meta ? { _meta: { retrieval: meta } } : {}) };
+        const { params: asked, at } = takePlace('recall', params.arguments ?? {});
+        const recalled = await forPart({ caller: who, isNext: at !== null }, () => runRustNextRecall(config, caller, asked, pinned));
+        if (recalled.meta && lacksEmbeddings(recalled.meta)) unembedded();
+        return { ...fitRecall(recalled, asked, at) };
       }
       if (params.name === 'whoami') {
         return { content: [{ type: 'text' as const, text: JSON.stringify(await runRustNextWhoami(config, caller, key, params.arguments ?? {}, transport)) }] };
@@ -205,9 +209,10 @@ function server(started: GBrainConfig, caller: Caller, key: Key, { transport, he
         const result = toolResultWithNotices(answer, notices, { transport, isCallable: name => TOOLS.some(t => t.name === name), preapproved: () => false });
         return { ...result, _meta: { ...result._meta, ...meta } };
       }
-      const answer = await (params.name === 'search' ? runRustNextSearch : runRustNextQuery)(config, caller, params.arguments ?? {}, pinned);
+      const { params: asked, at } = takePlace(params.name, params.arguments ?? {});
+      const answer = await forPart({ caller: who, isNext: at !== null }, () => (params.name === 'search' ? runRustNextSearch : runRustNextQuery)(config, caller, asked, pinned));
       if (lacksEmbeddings(answer.meta)) unembedded();
-      return { content: [JSON.stringify(answer.rows), ...noticesOf(answer)].map(text => ({ type: 'text' as const, text })), _meta: { retrieval: answer.meta } };
+      return { ...fitSearch(params.name, answer, asked, at) };
     } catch (e) {
       if (!(e instanceof OperationError)) process.stderr.write(`[gbrain serve] ${params.name} failed: ${(e as Error).message}\n`);
       const error = e instanceof OperationError ? e : opError('internal_error', `${params.name} failed.`, 'Try again. The server log says why it failed.');
@@ -316,6 +321,7 @@ export async function runRustNextServe(config: GBrainConfig, args: string[]): Pr
     [unembedded, stopEmbedding] = [embedding.wake, embedding.close];
   });
   const hooks = answerHooks(() => current(config), () => ready());
+  try { const { says, late } = aboutBackups(config, rustNextConfig(config).dir); if (late) process.stderr.write(`[gbrain serve] ${says}\n`); } catch (e) { process.stderr.write(`[gbrain serve] ${(e as Error).message}\n`); }
   const release = () => { hooks.close(); stopEmbedding(); letGo(); };
 
   if (values.has('--http')) {

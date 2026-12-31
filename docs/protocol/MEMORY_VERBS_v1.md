@@ -483,15 +483,23 @@ by `forget`, or by the same claim told again. `content_origin` decides, on both 
 When both stay, `status` is `inserted` and nothing waits for an approval.
 
 - The new fact is `user_said`: `similar_fact_ids` and `status_text` name the
-  older one, and nothing is marked as a disagreement. If the new fact corrects
-  it, call `remember` again with the same words and `replaces: <id>`. The older
-  fact ends and one copy of the new one stays. If both are true, leave them. If
-  you can't tell, ask the user. Don't `forget` the older fact to correct it: a
-  forgotten claim can't be saved again.
+  older ones that sound like it, nearest first, and nothing is marked as a
+  disagreement. For each one the new fact corrects, call `remember` again with
+  the same words and `replaces: <id>`. That fact ends and one copy of the new one
+  stays. Leave those that are still true. If you can't tell, ask the user. Don't
+  `forget` an older fact to correct it: a forgotten claim can't be saved again.
 - Any other new fact: `contested` names the older fact, `status_text` says that
   they disagree, and `recall` marks both as `contested`. If the user says that
   the new one replaces the older one, call `remember` again with
   `content_origin: "user_said"` and `replaces: <id>`.
+
+One claim can be saved in several wordings, and `replaces` ends one fact at a
+time. So a save that names a fact with `replaces` also answers with
+`similar_fact_ids`: the current facts that sound like the one it ended. A save
+with no `content_origin` lists the others there too, beside the one `contested`
+names. The list holds at most five facts, all with the new one's visibility, and
+is empty under an embedding model gbrain has no match threshold for. An
+`inferred` or `tool_output` save corrects nothing and lists none.
 
 When the user confirms or replaces a fact that stood beside others, the guesses
 among them end. A fact the user may have said stays, and `similar_fact_ids`
@@ -737,7 +745,8 @@ record view, below):
   `complete` sets `degraded: true` and adds a `[gbrain notice mention_index]`
   block. Coverage means recognized names within the caller's source.
 - `open_threads` (best-effort in v1): active commitment-kind facts + timeline
-  entries from the last 90 days, capped at 3.
+  entries from the last 90 days, capped at 3. `recorded_at` (additive) is when the
+  fact or entry was saved; `date` is the day it happened.
 
 #### entity identity fields (additive)
 
@@ -1169,7 +1178,7 @@ calls an LLM.
 server-side (cards first, then facts; each item costs its rendered line after the
 envelope and headers are reserved, so `text` fits) and reports `budget_used`
 (tokens of `text`) + `dropped_count`. `since` filters
-open-thread events to those after the cursor. **Private notes go to the brain
+open-thread events to those dated or saved after the cursor. **Private notes go to the brain
 owner only**: a trusted-local caller (`remote === false`) gets them on every arm,
 a remote caller whose credential reads as the owner gets what that credential
 reads, and every other caller gets the world view. `include_private: false`, or
@@ -1312,7 +1321,7 @@ the off-by-default hook push ([push context](../guides/push-context.md)).
 
 "What changed since T" for heartbeats — pages updated after
 the cursor (oldest first) + facts recorded after the cursor + open-thread
-events after the cursor. Lets a periodic wake maintain warm state in
+events dated or saved after the cursor. Lets a periodic wake maintain warm state in
 O(changes) instead of re-deriving. Provide `since` (ISO 8601) OR a
 `session_id` whose cursor carries the last wake. Delivery is **at-least-once**:
 when a budget or the fetch limit drops pages, `has_more: true` is set and the

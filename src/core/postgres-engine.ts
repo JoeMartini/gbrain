@@ -117,6 +117,7 @@ import { assertWorkerReachesDatabaseOf, workerNeedsPool } from './postgres-engin
 import { keepAddress } from './pg-address.ts'; import { assertSameAddress, EngineHome, rememberAddress, rememberedAddress, routeFor } from './postgres-engine/remembered-address.ts';
 import { holdSearchConnection } from './search/connection-budget.ts';
 import { traceSqlOptions } from './sql-trace.ts';
+import { ofDatabase } from './call-reach.ts';
 import { postgresSecurityConnectError, withPgTls } from './pg-tls.ts';
 import { hasPostgresCancellationCapability, postgresCancellationUnavailable, reserveWithCancellation } from './postgres-engine/cancellation.ts';
 import { runBoundedStatement, runDeadlineRead } from './postgres-engine/bounded-statement.ts';
@@ -427,7 +428,7 @@ function markCallerCancelled(err: unknown): void {
   try { Object.defineProperty(err, Symbol.for('gbrain.callerCancelled'), { value: true, configurable: true }); } catch { /* frozen error */ }
 }
 const DISCONNECT_EPOCH = Symbol('disconnectEpoch'); const disconnectEpochOf = (e: PostgresEngine) => (e as unknown as Record<symbol, number | undefined>)[DISCONNECT_EPOCH] ?? 0; const bumpDisconnectEpoch = (e: PostgresEngine) => { (e as unknown as Record<symbol, number>)[DISCONNECT_EPOCH] = disconnectEpochOf(e) + 1; };
-const disconnectedDuringConnect = () => Object.assign(new Error('Database engine disconnected during connect'), { code: 'CONNECTION_ENDED' });
+const disconnectedDuringConnect = () => ofDatabase(Object.assign(new Error('Database engine disconnected during connect'), { code: 'CONNECTION_ENDED' }));
 export class PostgresEngine implements BrainEngine {
   readonly [ENGINE_ROOT]: object = this;
   private vectorIterativeScan?: Promise<boolean>;
@@ -513,11 +514,11 @@ export class PostgresEngine implements BrainEngine {
     // module / never-connected path (style 'module' or null) keeps the legacy
     // getConnection() behavior.
     if (this._connectionStyle === 'instance') {
-      throw new GBrainError(
+      throw ofDatabase(new GBrainError(
         'No database connection',
         'instance connection pool was torn down (socket reaped or mid-process disconnect)',
         'Transient — the operation reconnects and retries. If it persists, check pooler/Supavisor health.',
-      );
+      ));
     }
     return assertSameAddress(this._savedConfig, db.getConnection());
   }
@@ -800,7 +801,7 @@ export class PostgresEngine implements BrainEngine {
         connect_timeout: db.resolveUrlConnectTimeout(url),
         // Explicit (matches the postgres.js implicit default; GBRAIN_POOL_MAX_LIFETIME_S overrides).
         max_lifetime: db.resolveMaxLifetimeSeconds(),
-        types: { bigint: postgres.BigInt },
+        types: { bigint: postgres.BigInt, json: EXACT_JSON },
         // Silence postgres NOTICE-level messages by default. See db.ts for
         // rationale (stdout-parsing callers like jobs-submit --json break when
         // idempotent CREATE migrations flood stdout). Opt back in with
@@ -1176,10 +1177,10 @@ export class PostgresEngine implements BrainEngine {
   }
 
   async readPageSnapshot(slug: string, opts?: PageSnapshotOptions): Promise<PageSnapshot | null> {
-    // #6276: the remote alias-resolving read's visibility subplans cross the JIT thresholds on larger brains; run it with JIT off.
+    // #6276, #14919: the read policy's subplans cross the JIT thresholds on larger brains (2.5 s of compiling for one row); run it with JIT off.
     return this.withScopedReadTransaction(opts?.sourceIds, opts?.sourceId, tx =>
       readCanonicalPageSnapshot(async (query, params) => Array.from(await tx.unsafe(query, params as never, { prepare: true })) as never, slug, opts),
-    opts?.resolveAlias ? policyRead(opts) : undefined);
+    policyRead(opts));
   }
 
   async readPageSnapshotsBatch(refs: ReadonlyArray<{ slug: string; sourceId: string }>, opts?: { maxBytes?: number; includeDeleted?: boolean; absentIsNull?: boolean }) {
@@ -3998,6 +3999,7 @@ export interface PostgresEngine extends Pick<PostgresChatUsageFacadeMembers, key
 Object.defineProperties(PostgresEngine.prototype, Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(PostgresChatUsageFacadeMembers.prototype)).filter(([name]) => name !== 'constructor')));
 
 import { Part7FactsSqlMembers } from './engine-sql/part7-facts-facade.ts';
+import { EXACT_JSON } from './exact-json.ts';
 import type { Part7FactsMembers } from './engine-members/part7-facts.ts';
 import { Track2RepairSqlFacade } from './engine-sql/track2-repair-facade.ts';
 import type { RepairTrack2Members } from './engine-members/track2-repair.ts';

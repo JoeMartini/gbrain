@@ -10,6 +10,7 @@ use crate::rows::{
     TimelineEntry,
 };
 use crate::saved::{self, Saved, State};
+use gbrain_contract::side_by_side;
 use redb::{
     Database, Durability, ReadOnlyTable, ReadTransaction, ReadableDatabase, ReadableTable, Table,
     TableDefinition,
@@ -262,7 +263,7 @@ fn pack(row: &impl Serialize) -> Result<Vec<u8>> {
     out.extend(json(row)?);
     Ok(seal(out))
 }
-fn unpack<R: DeserializeOwned>(value: &[u8]) -> Result<R> {
+pub(crate) fn unpack<R: DeserializeOwned>(value: &[u8]) -> Result<R> {
     match unseal(value).and_then(<[u8]>::split_first) {
         Some((0, json)) => Ok(serde_json::from_slice(json)?),
         _ => Err(Error::Storage("damaged row".into())),
@@ -307,6 +308,30 @@ tables!(
     Table<'t, &'static [u8], u64>,
     Table<'t, u64, &'static [u8]>
 );
+
+/// How many numbers of pages or facts one thread reads at a time.
+const AT_ONCE: u64 = 1024;
+
+impl Reader<ReadTables> {
+    /// Every row of a kind that a page or fact has one of, read in many places at once, because a disk gives them one after the other much later. Each part
+    /// gathers its own, in the order of the numbers, and so are the parts.
+    pub fn gather<R: Row, P: Default + Send>(
+        &self,
+        see: impl Fn(&mut P, u64, R) -> Result<()> + Sync,
+    ) -> Result<Vec<P>> {
+        let all = [row_key(R::KIND, 0, 0).to_vec(), vec![group(R::KIND) + 1]];
+        let last = (self.t.rows.range(&all[0][..]..&all[1][..])?.next_back()).transpose()?;
+        let last = last.map_or(0, |(k, _)| number(&k.value()[1..9]));
+        let parts = usize::try_from(last / AT_ONCE + 1).expect("a 64-bit machine");
+        side_by_side(parts, |n| {
+            let (from, mut part) = (n as u64 * AT_ONCE, P::default());
+            self.scan((from, 0), Some(from + AT_ONCE - 1), |owner, _, row| {
+                see(&mut part, owner, row).map(|()| true)
+            })?;
+            Ok(part)
+        })
+    }
+}
 
 /// Reads shared by snapshots and writers. None of them asks who may read; those in `reads.rs` do.
 pub struct Reader<T> {
@@ -414,6 +439,13 @@ impl<T: Tables> Reader<T> {
         let known = request_key(&self.names, request);
         let lsn = self.found(&known)?;
         Ok(lsn.map(|n| (n, key(REQUESTS, &[&n.to_be_bytes(), &known[1..]]))))
+    }
+    /// Whether the commit with this save was seen.
+    pub fn has_commit(&self, request: &str) -> Result<bool> {
+        let at = self.request_at(request)?.map(|r| r.1).unwrap_or_default();
+        let row = self.t.rows().get(&at[..])?;
+        let row = row.map(|v| unpack::<crate::rows::Request>(v.value()));
+        Ok(row.transpose()?.is_some_and(|row| row.result["commit"].is_string()))
     }
     pub(crate) fn was_answered(&self, request: &str) -> Result<bool> {
         Ok(self.found(&request_key(&self.names, request))?.is_some())
@@ -597,11 +629,11 @@ impl<T: Tables> Reader<T> {
             rows.into_iter().map(|r| r.1)
         }
         let members = all(self.children::<Member>(STORE)?);
-        Ok(Access {
-            members: members.map(|m: Member| (m.id.clone(), m)).collect(),
-            sources: all(self.children::<Source>(STORE)?).collect(),
-            settings: self.get::<Settings>(STORE, 0)?.unwrap_or_default(),
-        })
+        Ok(Access::new(
+            members.map(|m: Member| (m.id.clone(), m)).collect(),
+            all(self.children::<Source>(STORE)?).collect(),
+            self.get::<Settings>(STORE, 0)?.unwrap_or_default(),
+        ))
     }
 }
 
@@ -682,7 +714,7 @@ pub(crate) fn small(page: u64) -> u32 {
 }
 
 pub struct Store {
-    db: Database,
+    pub(crate) db: Database,
     file: Arc<Backend>,
     pub(crate) names: Names,
     instance: u128,
@@ -720,11 +752,11 @@ pub(crate) fn lock(at: &Path, busy: &str) -> Result<File> {
     }
 }
 /// The same for a file that only one process has open. A program that this one has just started, such as Git, can hold it for a moment longer.
-fn lock_soon(at: &Path) -> Result<File> {
+pub(crate) fn lock_soon(at: &Path, busy: &str) -> Result<File> {
     let mut tries = 20;
     loop {
         tries -= 1;
-        match lock(at, "another process has this brain open") {
+        match lock(at, busy) {
             Err(Error::Refused(_)) if tries > 0 => std::thread::sleep(Duration::from_millis(10)),
             r => return r,
         }
@@ -733,7 +765,7 @@ fn lock_soon(at: &Path) -> Result<File> {
 /// One process at a time works in a brain's folder, also while its files are first made or replaced, so the lock is on a file that never is.
 pub(crate) fn only_one(dir: &Path) -> Result<File> {
     std::fs::create_dir_all(dir)?;
-    lock_soon(&dir.join("lock"))
+    lock_soon(&dir.join("lock"), "another process has this brain open")
 }
 pub(crate) fn rows_in(dir: &Path) -> PathBuf {
     dir.join("records.redb")
@@ -766,6 +798,11 @@ pub(crate) fn make(at: &Path, io: &Arc<Io>, salt: &[u8; 32], instance: u128) -> 
     Ok(db)
 }
 
+pub(crate) fn open_rows(at: &Path, cache_bytes: usize, io: &Arc<Io>) -> Result<Database> {
+    let file = Shared(Arc::new(Backend::new(open_private(at)?, io.clone())));
+    Ok(Database::builder().set_cache_size(cache_bytes).create_with_backend(file)?)
+}
+
 /// A fixed point in time. Holding one never blocks a save, but it holds up the end of a purge.
 pub struct Snapshot<'a> {
     pub(crate) store: &'a Store,
@@ -774,7 +811,7 @@ pub struct Snapshot<'a> {
     /// The newest change that `Writer::only_here` was called for.
     pub(crate) only_here: u64,
     access_version: u64,
-    tx: ReadTransaction,
+    pub(crate) tx: ReadTransaction,
 }
 
 impl Snapshot<'_> {
@@ -814,6 +851,8 @@ pub struct Writer<'t> {
     /// The change was confirmed before, so it can't be refused.
     pub(crate) again: bool,
     pub(crate) pages: Option<Arc<dyn Pages>>,
+    /// `Store::made`.
+    pub(crate) made: u128,
 }
 
 impl Writer<'_> {
@@ -990,11 +1029,17 @@ impl Store {
         }
         Ok(store)
     }
-    /// Whether making the store was begun and not finished.
-    pub fn is_begun(dir: &Path, cache_bytes: usize) -> Result<bool> {
-        let store = Self::open_any(dir, cache_bytes, Arc::default(), None)?;
-        let v = store.snapshot()?;
-        Ok(v.reader.get::<Loading>(STORE, 0)?.is_some())
+    /// Whether there is a store that was made to the end. One that was begun can be opened with `rebuild` alone.
+    pub fn is_whole(dir: &Path, cache_bytes: usize) -> Result<bool> {
+        Ok(Self::if_whole(dir, cache_bytes, Arc::default())?.is_some())
+    }
+    pub(crate) fn if_whole(dir: &Path, cache_bytes: usize, io: Arc<Io>) -> Result<Option<Self>> {
+        if !rows_in(dir).exists() {
+            return Ok(None);
+        }
+        let store = Self::open_any(dir, cache_bytes, io, None)?;
+        let is_begun = store.snapshot()?.reader.get::<Loading>(STORE, 0)?.is_some();
+        Ok((!is_begun).then_some(store))
     }
     pub(crate) fn open_with(dir: &Path, cache_bytes: usize, io: Arc<Io>) -> Result<Self> {
         let store = Self::open_any(dir, cache_bytes, io, None)?;
@@ -1003,7 +1048,7 @@ impl Store {
         }
         Ok(store)
     }
-    fn open_any(
+    pub(crate) fn open_any(
         dir: &Path,
         cache_bytes: usize,
         io: Arc<Io>,
@@ -1047,14 +1092,14 @@ impl Store {
         io: Arc<Io>,
         only: File,
     ) -> Result<Self> {
-        let file = lock_soon(at)?;
+        let file = lock_soon(at, "another process has this brain open")?;
         let file = Shared(Arc::new(Backend::new(file, io.clone())));
-        let walked = AtomicBool::new(false);
-        let seen = io.clone();
+        let walked = Arc::new(AtomicBool::new(false));
+        let (seen, walks) = (io.clone(), walked.clone());
         let db = Database::builder()
             .set_cache_size(cache_bytes)
             .set_repair_callback(move |_| {
-                if !walked.swap(true, Relaxed) {
+                if !walks.swap(true, Relaxed) {
                     seen.walks.fetch_add(1, Relaxed);
                 }
             })
@@ -1089,9 +1134,11 @@ impl Store {
         let version = counters.get("access")?.map_or(0, |v| v.value());
         let newest = load(&reader)?;
         drop((identity, counters, reader, tx));
-        if format < FORMAT {
-            // An older version would leave out what it doesn't know when it saves.
-            let tx = db.begin_write()?;
+        // An older version would leave out what it doesn't know when it saves. And what a walk has found isn't in the file until a commit puts it there, so
+        // without one every start would walk again until something is saved.
+        if format < FORMAT || walked.load(Relaxed) {
+            let mut tx = db.begin_write()?;
+            tx.set_quick_repair(true);
             tx.open_table(COUNTERS)?.insert("format", FORMAT)?;
             tx.commit()?;
         }
@@ -1201,6 +1248,7 @@ impl Store {
             saving: false,
             again: false,
             pages: self.pages.clone(),
+            made: self.made,
         };
         let out = change(&mut w)?;
         w.note_touched()?;
@@ -1304,13 +1352,28 @@ fn read_tables(tx: &ReadTransaction) -> Result<ReadTables> {
 
 /// What a start reads.
 fn load(r: &Reader<ReadTables>) -> Result<Newest> {
+    let last = r.t.access.last()?.map_or(0, |(page, _)| page.value());
+    let parts = usize::try_from(last / AT_ONCE + 1).expect("a 64-bit machine");
+    let parts = side_by_side(parts, |n| {
+        let (from, mut part) = (n as u64 * AT_ONCE, Newest::default());
+        for item in r.t.access.range(from..from + AT_ONCE)? {
+            let (page, row) = item?;
+            part.put(page.value(), &saved::decode(row.value())?, true);
+        }
+        Ok::<_, Error>(part)
+    })?;
     let mut newest = Newest {
         access: Arc::new(r.read_access()?),
         ..Newest::default()
     };
-    for item in r.t.access.iter()? {
-        let (page, row) = item?;
-        newest.put(page.value(), &saved::decode(row.value())?, true);
+    for part in parts {
+        newest.private |= part.private;
+        newest.quarantined |= part.quarantined;
+        for (all, some) in [(&mut newest.by_kind, part.by_kind), (&mut newest.by_source, part.by_source)] {
+            for (name, pages) in some {
+                *all.entry(name).or_default() |= pages;
+            }
+        }
     }
     Ok(newest)
 }

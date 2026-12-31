@@ -38,6 +38,7 @@
 
 import postgres from '#postgres'
 import { traceSqlOptions } from './sql-trace.ts';
+import { ofDatabase } from './call-reach.ts';
 import { postgresSecurityConnectError, withPgTls } from './pg-tls.ts';
 import { gbrainApplicationName, readPoolPipelineOptions, transactionPipelineOptions, resolvePrepare, resolveSessionTimeouts, resolvePoolSize, resolveIdleTimeoutSeconds, resolveMaxLifetimeSeconds, resolveUrlConnectTimeout, resolveSharedTypes, resolveArrayTypes, endPoolBounded, poolHealthOptions, type PoolHealthHooks } from './db.ts';
 import { redactPgUrl } from './url-redact.ts';
@@ -45,6 +46,7 @@ import { logConnectionEvent } from './connection-audit.ts';
 import { directPoolProfile, type DirectPoolProfile } from './direct-pool-profile.ts';
 import { deriveDirectUrl, deriveSessionPoolerUrl, isSupabasePoolerUrl } from './supabase-pooler-url.ts';
 import { settingsConnectionOptions } from './embedded-engine.ts';
+import { EXACT_JSON } from './exact-json.ts';
 import { MainPoolCrossCheckError, isDirectDatabaseMismatch, verifyPoolsReachSameDatabase } from './postgres-engine/direct-route-crosscheck.ts';
 import { addressKey, addressOf, atKeptAddress, dropBeside, keepAddress, type Place } from './pg-address.ts';
 
@@ -353,7 +355,7 @@ export class ConnectionManager {
       connect_timeout: resolveUrlConnectTimeout(this.opts.url),
       // Explicit (matches the postgres.js implicit default; GBRAIN_POOL_MAX_LIFETIME_S overrides).
       max_lifetime: resolveMaxLifetimeSeconds(),
-      types: { bigint: postgres.BigInt },
+      types: { bigint: postgres.BigInt, json: EXACT_JSON },
       onnotice: process.env.GBRAIN_PG_NOTICES === '1' ? undefined : () => {},
       shared_types: resolveSharedTypes(this.opts.url),
       array_types: resolveArrayTypes(this.opts.url),
@@ -502,7 +504,7 @@ export class ConnectionManager {
   private async adoptDirectPool(pool: Sql, epoch: number): Promise<Sql> {
     if (this._epoch !== epoch) {
       await endPoolBounded(pool);
-      throw Object.assign(new Error('connection-manager: the direct pool finished opening after this manager was closed'), { code: 'CONNECTION_ENDED' });
+      throw ofDatabase(Object.assign(new Error('connection-manager: the direct pool finished opening after this manager was closed'), { code: 'CONNECTION_ENDED' }));
     }
     if (this._directUrl && this._readPool && !this.opts.settingsConnection) {
       try { keepAddress(this._directUrl, pool); } catch (err) { await endPoolBounded(pool); throw err; }
@@ -522,7 +524,7 @@ export class ConnectionManager {
       connect_timeout: resolveUrlConnectTimeout(this._directUrl),
       // Explicit (matches the postgres.js implicit default; GBRAIN_POOL_MAX_LIFETIME_S overrides).
       max_lifetime: resolveMaxLifetimeSeconds(),
-      types: { bigint: postgres.BigInt },
+      types: { bigint: postgres.BigInt, json: EXACT_JSON },
       // Always use prepared statements on the direct pool — no PgBouncer
       // here, so the prepare-cache invalidation issue doesn't apply.
       prepare: true,
@@ -616,7 +618,7 @@ export class ConnectionManager {
       idle_timeout: 5,
       connect_timeout: resolveUrlConnectTimeout(targetUrl),
       max_lifetime: resolveMaxLifetimeSeconds(),
-      types: { bigint: postgres.BigInt },
+      types: { bigint: postgres.BigInt, json: EXACT_JSON },
       onnotice: this.resolveOnNotice(),
       shared_types: resolveSharedTypes(targetUrl),
       array_types: resolveArrayTypes(targetUrl),

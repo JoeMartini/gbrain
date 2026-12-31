@@ -114,7 +114,6 @@ src/commands/doctor/checks/core-memory.ts#coreMemoryCheck	catch_empty	1
 src/commands/doctor/checks/core-memory.ts#coreMemoryCheck	promise_catch_empty	2
 src/commands/doctor/checks/cron-gbrain-home.ts#readScript	catch_empty	1
 src/commands/doctor/checks/data-integrity.ts#runCrossModal	capability_refusal_swallowed	2
-src/commands/doctor/checks/data-integrity.ts#runCrossModal	catch_empty	2
 src/commands/doctor/checks/data-integrity.ts#runCrossModal	promise_catch_empty	2
 src/commands/doctor/checks/data-integrity.ts#runMarkdownBody	capability_refusal_swallowed	2
 src/commands/doctor/checks/data-integrity.ts#runMarkdownBody	promise_catch_empty	1
@@ -1061,7 +1060,6 @@ src/core/git/redact-finish.ts#sourceRoots	capability_refusal_swallowed	1
 src/core/git/redact-finish.ts#sourceRoots	catch_empty	1
 src/core/git/skipped-paths.ts#validGitDir	catch_empty	1
 src/core/git/untrack-admission.ts#untrackAdmitted	catch_empty	1
-src/core/git/upstream-history.ts#upstreamBeforeFetch	catch_empty	1
 src/core/github-source.ts#fetchChecks	catch_empty	1
 src/core/github-source.ts#readStoredUpdatedAt	catch_empty	1
 src/core/github-source.ts#runGitHubSyncInner	catch_empty	1
