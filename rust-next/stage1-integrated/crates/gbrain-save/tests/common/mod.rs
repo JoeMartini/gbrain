@@ -47,6 +47,9 @@ impl Test {
         for source in SOURCES {
             std::fs::create_dir_all(b.repo(source)).unwrap();
             b.git(source, &["init", "-q", "-b", "main", "."]);
+            // Her own Git, whoever's machine this is.
+            b.git(source, &["config", "user.name", "olga"]);
+            b.git(source, &["config", "user.email", "olga@example.com"]);
         }
         b.open();
         b.lets_them_in();
@@ -67,7 +70,7 @@ impl Test {
             self.source(id, owners, false);
         }
     }
-    fn repo(&self, source: &str) -> PathBuf {
+    pub fn repo(&self, source: &str) -> PathBuf {
         self.dir.0.join(source)
     }
     fn open(&mut self) {
@@ -102,6 +105,12 @@ impl Test {
             )
             .unwrap(),
         );
+    }
+    /// The brain starts again with one checkout gone.
+    pub fn without(&mut self, source: &str) {
+        self.brain = None;
+        std::fs::rename(self.repo(source), self.dir.0.join("aside")).unwrap();
+        self.open();
     }
     /// The store is lost, and made again from the repositories and the file beside it.
     pub fn rebuilt(&mut self) {

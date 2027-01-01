@@ -41,6 +41,12 @@
  * INDEX_WALK_MIN_SCOPE_SHARE: the nearest chunks overall rarely fill its
  * window.
  *
+ * With dates that keep a small part of a large brain (`datedScan`), `sql` is
+ * the scope scan's form below: page ids first, then ids and distances of all
+ * their chunks, on several processes (DATED_SCAN_SETTINGS). Joined, one
+ * process carried the text of 28,000 chunks through the sort and read their
+ * pages one by one, and ran out of time with nothing in memory.
+ *
  * `scopeScanSql` serves a source scope under SCOPE_SCAN_MAX_SHARE of pages
  * whose estimated chunk count (`scope.chunks`, SCOPE_CHUNKS_SQL's sampled
  * count) is at most SCOPE_SCAN_MAX_CHUNKS: an exact
@@ -91,6 +97,8 @@ export interface VectorSearchStatementInput {
   filterShare?: number;
   /** Postgres halfvec Stage-1 candidate plan (HALFVEC-289839 / AUTOPLAN-290144). Default undefined (canonical fp32). */
   halfvecStage1?: HalfvecStage1Plan;
+  /** The dimensions of the brain's complete sign-bit index (vector-bits-index.ts); the index walks then order it. */
+  bitsDims?: number;
 }
 
 export interface VectorSearchStatement {
@@ -118,6 +126,10 @@ export interface VectorSearchStatement {
   scopeScanSql?: string;
   /** The joined statement's ANN attempts run with JOINED_STATEMENT_SETTINGS although it backs no walk (DATE_FILTER_MATERIAL_OFF_MIN_CHUNKS). */
   dateFilterMaterialOff: boolean;
+  /** `sql` finds the pages inside the dates first, then scores their chunks, with DATED_SCAN_SETTINGS. */
+  datedScan?: boolean;
+  /** The index walks order the sign-bit index and score its nearest rows with the whole vectors. */
+  bitsWalk?: boolean;
   /** True when ANN search walks the Postgres halfvec expression HNSW index directly (Stage-1 halfvec cosine scores ~1e-3). */
   halfvecActive?: boolean;
 }
@@ -256,6 +268,15 @@ export function indexWalkOverfetch(share: number | undefined): number {
  * few chunks the filter keeps reads no more.
  */
 export const FILTERED_WALK_MIN_SHARE = 0.03;
+/**
+ * What the scan of the dated chunks (`datedScan`) runs with. Nearly all its time goes into fetching vectors that lie
+ * outside the row, one at a time, and the planner expects a handful of chunks from the pages' ids, so on its own it uses
+ * one process. A bitmap scan lets several share the chunks: 28,000 with nothing in memory take 2 s instead of 8 s.
+ */
+export const DATED_SCAN_SETTINGS: Readonly<Record<string, string>> = {
+  enable_indexscan: 'off', max_parallel_workers_per_gather: '4', parallel_setup_cost: '0', parallel_tuple_cost: '0',
+  min_parallel_table_scan_size: '0', min_parallel_index_scan_size: '0',
+};
 /** Raw rows a filtered walk orders at most for the default window: pgvector's own scan cap (POOL_MAX_SCAN_TUPLES). */
 export const FILTERED_WALK_MAX_ROWS = 20_000;
 
@@ -263,6 +284,20 @@ export const FILTERED_WALK_MAX_ROWS = 20_000;
 export function hasFilteredWalkShape(opts?: SearchOpts): opts is SearchOpts {
   return !!(opts?.type || opts?.types?.length || opts?.afterDate || opts?.beforeDate) && !opts.where && !opts.language && !opts.symbolKind;
 }
+
+/**
+ * Rows of the sign-bit index a walk takes per window slot, each scored with its whole vector. Reading those vectors is
+ * most of what a new question costs. With a million real 1,024-dimension embeddings the window then holds as many of
+ * the true nearest chunks as after a walk of the full index, and its nearer half more.
+ */
+export const BITS_WALK_OVERFETCH = 6;
+
+/**
+ * How far that walk may read past its window for a filter that drops most rows. pgvector stops at either number, and
+ * its default memory (one `work_mem`) ends a scan before 20,000 rows. For a filter that keeps 4 %, this far finds
+ * 98.7 % of the 20 nearest chunks; the full index, at the limits it can afford, finds 96.8 %.
+ */
+export const BITS_WALK_SETTINGS: Readonly<Record<string, string>> = { 'hnsw.max_scan_tuples': '40000', 'hnsw.scan_mem_multiplier': '8' };
 
 /** Planner statistics for `pages.source_id`; PGLite analyzes `pages` itself (planner-stats.ts), Postgres through autovacuum. */
 export const PAGE_SOURCE_STATS_SQL = `SELECT most_common_vals::text::text[] AS sources, most_common_freqs AS freqs, n_distinct, null_frac,
@@ -547,7 +582,13 @@ export function buildVectorSearchStatement(input: VectorSearchStatementInput): V
     && (opts?.sourceIds?.length || opts?.sourceId ? share !== undefined && share >= INDEX_WALK_MIN_SCOPE_SHARE : true)
     && (input.brainChunks ?? -1) >= DATE_FILTER_MATERIAL_OFF_MIN_CHUNKS;
   const filteredWalk = dialect === 'postgres' && relaxed && !scopeScan && input.filterShare !== undefined && hasFilteredWalkShape(opts);
-  const overfetch = filteredWalk ? Math.ceil(FILTERED_WALK_MAX_ROWS / innerLimit) : indexWalkOverfetch(share);
+  // Joined, every chunk inside the dates carried its text and page through the sort, in one process.
+  const datedScan = filteredWalk && !!(opts?.afterDate || opts?.beforeDate) && input.filterShare! < FILTERED_WALK_MIN_SHARE
+    && input.filterShare! * (input.brainChunks ?? 0) <= SCOPE_SCAN_MAX_CHUNKS;
+  // An unfiltered walk reads few enough blocks of the full index that scoring the bits' candidates one by one costs as much.
+  const bitsDims = relaxed && dialect === 'postgres' && (filteredWalk || indexWalkOverfetch(share) >= 2 * INDEX_WALK_OVERFETCH) && resolvedCol.name === 'embedding' && resolvedCol.type === 'vector'
+    && opts?.hnswIterativeScan !== 'off' && input.bitsDims === input.embedding.length ? input.bitsDims : undefined;
+  const overfetch = bitsDims ? BITS_WALK_OVERFETCH : filteredWalk ? Math.ceil(FILTERED_WALK_MAX_ROWS / innerLimit) : indexWalkOverfetch(share);
   const preMigration = modelParam ? `(${modelParam}::text IS NULL AND NOT EXISTS(SELECT 1 FROM config WHERE key='embedding_migration.state'))` : '';
   const hashCurrent = `(cc.embedded_text_hash=md5(cc.chunk_text) OR cc.embedded_text_hash IS NULL)`;
   const guardedGeneration = modelParam ? `AND ((cc.model=${modelParam} AND ${hashCurrent})
@@ -606,17 +647,26 @@ export function buildVectorSearchStatement(input: VectorSearchStatementInput): V
       ),`;
   };
 
+  // Postgres computes the distance of every row the scan returns, to a vector stored outside the row. Tested inside the
+  // scan, the pages the filter drops never get that far; `walk_hits` applies every filter again, with the visibility rules.
+  // The sign-bit walk tests the visibility rules there too, so each row it scores is one the caller may see.
+  const annFilters = bitsDims ? [...chunkFilters, `AND (SELECT true FROM pages p JOIN sources s ON s.id = p.source_id WHERE p.id = cc.page_id
+            ${pageFilters.join('\n            ')}
+            ${hardExcludeClause}
+            ${visibilityClause})`] : filteredWalk ? [...chunkFilters, `AND (SELECT true FROM pages p WHERE p.id = cc.page_id
+            ${pageFilters.join('\n            ')})`] : chunkFilters;
   const walkPageColumns = INDEX_WALK_PAGE_COLUMNS.map(c => `pg.${c}`).join(', ');
-  const indexWalkCandidates = hv && hvDistance
-    ? buildHalfvecIndexWalkCandidates({ col, hvDistance, modalityFilter, chunkFilters, relaxedGeneration, innerLimitParam, overfetch, pageFilters, hardExcludeClause, walkVisibilityClause, candidateColumns, hashCurrent, walkPageColumns })
+  const walkOrder = bitsDims ? `(binary_quantize(cc.${col})::bit(${bitsDims})) <~> binary_quantize(${castSql})::bit(${bitsDims})` : `cc.${col} <=> ${castSql}`;
+  const indexWalkCandidates = hv && hvDistance && !bitsDims
+    ? buildHalfvecIndexWalkCandidates({ col, hvDistance, modalityFilter, chunkFilters: annFilters, relaxedGeneration, innerLimitParam, overfetch, pageFilters, hardExcludeClause, walkVisibilityClause, candidateColumns, hashCurrent, walkPageColumns })
     : `
       WITH ann AS NOT MATERIALIZED (
         SELECT cc.id, cc.page_id, cc.body_generation, cc.${col} <=> ${castSql} AS distance
         FROM content_chunks cc
         WHERE cc.${col} IS NOT NULL ${modalityFilter}
-          ${chunkFilters.join('\n          ')}
+          ${annFilters.join('\n          ')}
           ${relaxedGeneration}
-        ORDER BY cc.${col} <=> ${castSql}
+        ORDER BY ${walkOrder}
         LIMIT ${innerLimitParam}::int * ${overfetch}
       ),
       walk_hits AS NOT MATERIALIZED (
@@ -712,7 +762,7 @@ export function buildVectorSearchStatement(input: VectorSearchStatementInput): V
     `;
 
   return {
-    sql: statement(joinedCandidates(false), relaxed),
+    sql: statement(datedScan ? scopeScanCandidates : joinedCandidates(false), relaxed),
     exactSql: statement(joinedCandidates(true), false),
     hasMoreSql: `SELECT count(*)::int AS eligible FROM (
             SELECT 1 ${candidateFrom(guardedGeneration)} AND $1::text IS NOT NULL LIMIT $${innerLimitIdx + 1}
@@ -723,8 +773,10 @@ export function buildVectorSearchStatement(input: VectorSearchStatementInput): V
     indexed,
     relaxed,
     indexWalkOverfetch: overfetch,
-    dateFilterMaterialOff,
+    dateFilterMaterialOff: dateFilterMaterialOff && !datedScan,
+    ...(datedScan ? { datedScan } : {}),
     ...(hv ? { halfvecActive: true } : {}),
+    ...(bitsDims && (walk || filteredWalk) ? { bitsWalk: true } : {}),
     ...(walk ? { indexWalkSql: statement(indexWalkCandidates, true) } : {}),
     ...(filteredWalk ? { filteredWalkSql: statement(indexWalkCandidates, true), filterShare: input.filterShare } : {}),
     ...(scopeScan ? { scopeScanSql: statement(scopeScanCandidates, true) } : {}),

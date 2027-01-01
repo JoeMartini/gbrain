@@ -252,6 +252,7 @@ import { clearCompletedRetry, conversationFallbackModel, isRetry, notePaused, no
 import { conversationSkip } from '../core/facts/conversation-skip.ts';
 import { runLlmFallback } from '../core/conversation-parser/llm-fallback.ts';
 import { FAILED_EXIT_CODE } from '../core/exit-codes.ts';
+import { asLongRun } from '../core/persistence/admission-retry.ts';
 import { UnsavedPages } from '../core/facts/conversation-unsaved-pages.ts';
 import { usageError } from '../cli/cli-error.ts';
 import { intFlagValue } from '../cli/flag-values.ts';
@@ -1180,7 +1181,7 @@ export async function runExtractConversationFactsCore(
   // Run body. Either inside the externally-provided tracker scope (no
   // wrap; opts.budgetTracker is in scope upstream OR caller passes it
   // explicitly via withBudgetTracker), or inside a fresh local wrap.
-  const body = async () => {
+  const read = async () => {
     const cpKey = checkpointKey(sourceId);
     const initialEntries = await loadOpCheckpoint(engine, cpKey);
     // v0.41.15.0 (codex #5/#6): hold checkpoint state as a Map so
@@ -1308,6 +1309,7 @@ export async function runExtractConversationFactsCore(
     }
   };
 
+  const body = () => asLongRun(read, { signal });
   let ownedTracker: BudgetTracker | null = null;
   const externalStartSpent = opts.budgetTracker ? opts.budgetTracker.totalSpent : 0;
   try {
@@ -1329,7 +1331,7 @@ export async function runExtractConversationFactsCore(
       }
     }
   } catch (err) {
-    await flushManagedBatch(state, { afterError: true }); // spent model work still publishes
+    await asLongRun(() => flushManagedBatch(state, { afterError: true }), { signal }); // spent model work still publishes
     if (err instanceof BudgetExhausted) {
       Object.assign(result, { budget_exhausted: true, budget_reason: err.reason, budget_model: err.modelId });
       if (err.pricing) result.budget_pricing = err.pricing;
@@ -1596,8 +1598,9 @@ a model has no pricing, or the gateway is unavailable.
 
 Multi-source: when --source-id is omitted, the command iterates ALL
 sources from gbrain sources list. Per-source budget cap defaults to
---max-cost-usd; the brain-wide cap when running via the autopilot cycle
-phase is cycle.conversation_facts_backfill.max_total_cost_usd.
+--max-cost-usd (with --background it covers all sources together); the
+brain-wide cap when running via the autopilot cycle phase is
+cycle.conversation_facts_backfill.max_total_cost_usd.
 Default USD caps are not enforced for unpriced chat models (a warning is emitted).
 Explicit caps remain fail-closed; register a missing price with gbrain pricing set <model> --input <usd-per-1M> --output <usd-per-1M>.
 

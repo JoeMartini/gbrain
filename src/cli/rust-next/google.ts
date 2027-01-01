@@ -9,7 +9,7 @@ import { defaultGoogleAddTuning, parseGoogleAddFlag, preflightGoogleAccess } fro
 import { atomicWriteFileSync } from '../../core/atomic-write.ts';
 import { writeJsonDocument } from '../../core/cli-force-exit.ts';
 import type { GBrainConfig } from '../../core/config.ts';
-import { isPageOfItem, KEPT_CONTACT_PAGES, keptContactPage, withLabels } from '../../core/connectors/owner-labels.ts';
+import { isPageOfItem, isSurelyPageOfItem, KEPT_CONTACT_PAGES, keptContactPage, withLabels } from '../../core/connectors/owner-labels.ts';
 import { FACTS_FENCE_BEGIN } from '../../core/facts-fence.ts';
 import { TAKES_FENCE_BEGIN } from '../../core/takes-fence.ts';
 import { CredentialError } from '../../core/creds/errors.ts';
@@ -59,15 +59,21 @@ interface Item {
   left?: true;
   /** The page came with a brain that was moved here, and we haven't written it yet. */
   old?: true;
+  /** Only its name says that it's this contact's page, so it may be one of somebody's own, and stays when the contact goes. */
+  named?: true;
 }
 /** A page of a moved brain that names an item, and what the old one knew of it. */
 interface OldPage {
   slug: string; type: string; title: string; deleted: boolean; fields: Record<string, unknown>;
   was: { write_origin: { channel?: string } | null; content_author: string | null; content_author_hash: string | null; content_hash: string | null; deleted_at: string | null; version_history_gap_at: string | null } | null;
+  /** A service wrote it once, whoever has changed it since. */
+  was_service: boolean;
   as_copied?: boolean; versions?: number; last?: { title: string; frontmatter: Record<string, unknown>; compiled_truth: string } | null;
   /** Of one that was deleted in the old brain: it has no file, so it can't be opened or restored here. */
   text?: { frontmatter: Record<string, unknown>; compiled_truth: string; timeline: string; tags: string[] | null };
 }
+/** A page that names an item. `sure`: more than its name says that it's the item's. `cameAlong`: it was in the old brain. */
+interface Naming { sure: boolean; isPrivate: boolean; deleted: boolean; cameAlong: boolean }
 /** What SQL asks there with `connectorOriginSql` and `connectorTextSql`: a connector wrote the page last, and the page's text is a connector's. */
 const byGoogle = ({ was }: OldPage) => !!was?.write_origin?.channel?.startsWith(CONNECTOR_AUTHOR_PREFIX) && !was.write_origin.channel.includes('receipts');
 const hasOnlyGoogles = (p: OldPage) => !!p.was?.content_author?.startsWith(CONNECTOR_AUTHOR_PREFIX) && p.was.content_author_hash === p.was.content_hash || !p.was?.deleted_at && byGoogle(p);
@@ -94,11 +100,31 @@ const slugOf = (path: string) => path.replace(/\.md$/, '');
 interface Page { slug: string; content: string; revision: string; deleted?: boolean }
 
 /** The pages of one source, as Google's items have them. */
-async function pagesOf(gbrain: GBrainConfig, config: RustNextConfig, dir: string, source: string, root: string | undefined, ran: GoogleRun) {
+async function pagesOf(gbrain: GBrainConfig, config: RustNextConfig, dir: string, source: string, root: string | undefined, ran: GoogleRun, settings: GoogleSettings) {
   const isLost = !existsSync(join(dir, 'google', `${source}.items`));
   const items = openItems(dir, source);
   // Everything else is found by its page. One that was deleted before the brain was moved has none, and its note and private mark come back with it.
-  if (isLost) for (const item of (await movedHere(config, source))?.items ?? []) if (item.gone) items.set(item);
+  const found = new Map<string, Item & { cameAlong: boolean }>();
+  if (isLost) {
+    const moved = await movedHere(config, source);
+    for (const item of moved?.items ?? []) if (item.gone || item.left) items.set(item); else if (item.k.startsWith('c:')) found.set(item.k, { ...item, cameAlong: moved!.naming.get(item.k)!.cameAlong });
+  }
+  // An earlier version chose the pages of a moved brain's contacts otherwise. Each gets its own, once, with what Google says now.
+  if (!isLost && !settings.own_pages) {
+    const moved = await movedHere(config, source), owns = new Map(moved?.items.filter(i => !i.named).map(item => [item.k, item]));
+    for (const [k, item] of owns) if (k.startsWith('c:') && !items.all.has(k)) items.set(item);
+    for (const ours of [...items.all.values()]) {
+      const is = moved?.naming.get(`${ours.k} ${ours.slug}`), item = owns.get(ours.k), isPrivate = moved?.naming.get(ours.k)?.isPrivate;
+      // One whose page was purged, moved away or no longer names it stays without one, and one whose own page was deleted stays where it is.
+      if (!ours.k.startsWith('c:') || !is || ours.left && is.sure) continue;
+      if (item && !item.gone && !item.left && item.slug !== ours.slug && (is.sure ? isPrivate && !is.isPrivate && !is.deleted && !ours.gone : isPrivate || !is.isPrivate || is.cameAlong)) {
+        items.set(item);
+        settings.waiting = [...(settings.waiting ?? []).filter(w => w.k !== ours.k), { k: ours.k }];
+        if (!ours.old) ran.notes.push(`What Google says about a contact went to ${ours.slug}, and goes to its own page from now on. What was written on ${ours.slug} stays there: read it, and take out what doesn't belong there.`);
+      } else if (!is.sure && is.cameAlong) items.set({ ...ours, named: true });
+    }
+  }
+  settings.own_pages = true;
   const run = (name: string, params: Record<string, unknown>) => runRustNextCommand(gbrain, { local: true }, { program: 'gbrain', source }, name, { ...params, source_id: source }) as Promise<Record<string, unknown>>;
   async function get(slug: string): Promise<Page | null> {
     try { return await run('get_page', { slug, include_content: true, include_deleted: true }) as unknown as Page; } catch (e) {
@@ -135,7 +161,8 @@ async function pagesOf(gbrain: GBrainConfig, config: RustNextConfig, dir: string
     if (page?.as_copied && (hasOnlyGoogles(page) || page.was && !page.was.write_origin && !page.was.version_history_gap_at && page.versions === 0)) return { last: 'page', deleted };
     return { last: page?.last ? { sure: true, text: page.last as ReturnType<typeof parseMarkdown> } : null, deleted };
   }
-  const werePurged = async (k: string, slug: string) => ((await ask(config, { op: 'purged', source, hashes: purgedItem(ID_KEY[k[0] as 't'], k.slice(2), slug) })).purged as boolean[]).includes(true);
+  /** `byName`: also by a purge that noted no item, which another one of that name can't be told from. */
+  const werePurged = async (k: string, slug: string, byName = true) => ((await ask(config, { op: 'purged', source, hashes: purgedItem(ID_KEY[k[0] as 't'], k.slice(2), slug).slice(0, byName ? undefined : 1) })).purged as boolean[]).includes(true);
 
   /** The new text with everything on the page that isn't Google's, or null if nobody can tell what that is. The engine keeps the tables of facts and takes itself. */
   function withTheirs(page: Page, render: string, ours: Item | undefined, ofOld: { sure: boolean; text: ReturnType<typeof parseMarkdown> } | null): { content: string; own: boolean } | null {
@@ -154,23 +181,25 @@ async function pagesOf(gbrain: GBrainConfig, config: RustNextConfig, dir: string
 
   return {
     items: items.all,
+    isKnown: (k: string) => items.all.has(k) || found.has(k),
     get,
     isOf,
     async save(k: string, wanted: string, render: string, date?: string, cal?: string) {
       let ours = items.all.get(k);
-      if (ours?.left) return;
-      const slug = ours?.slug ?? wanted;
-      const done = (revision: string, more: Partial<Item> = {}) => { items.set({ k, slug, revision, ...(date ? { date } : {}), ...(cal ? { cal } : {}), ...more }); if (revision !== ours?.revision || ours.gone) ran.saved++; };
+      // Somebody's page that stayed when its contact went gets the news again with the contact.
+      if (ours?.left && !ours.named) return;
+      const known = ours ?? found.get(k), slug = known?.slug ?? wanted;
+      const done = (revision: string, more: Partial<Item> = {}) => { items.set({ k, slug, revision, ...(known?.named && (ours || found.get(k)?.cameAlong) ? { named: true } : {}), ...(date ? { date } : {}), ...(cal ? { cal } : {}), ...more }); if (revision !== ours?.revision || ours.gone) ran.saved++; };
       // One that this file doesn't know is looked for first: it may have been deleted before the file was made.
       let page = ours ? null : await get(slug);
-      if (!ours && !page && await werePurged(k, slug)) {
+      if ((!ours || known?.named) && await werePurged(k, wanted, !page || known?.named)) {
         items.set({ k, slug: '', revision: '', left: true });
         // Not which one: its name can say what was in it.
         const stay = 'What was purged stays out, though Google still has it.';
         if (!ran.notes.includes(stay)) ran.notes.push(stay);
         return;
       }
-      if (ours ? !ours.gone && !ours.own && !ours.old : !page) try { done(await put(slug, render, ours?.revision)); return; } catch (e) {
+      if (ours ? !ours.gone && !ours.left && !ours.own && !ours.old : !page) try { done(await put(slug, render, ours?.revision)); return; } catch (e) {
         // Somebody has changed or deleted it.
         if (!(e instanceof OperationError) || classifyItemFailure(e).scope === 'run') throw e;
       }
@@ -202,7 +231,9 @@ async function pagesOf(gbrain: GBrainConfig, config: RustNextConfig, dir: string
       if (!page || page.deleted) { items.set({ ...ours, left: true }); return; }
       if (!isOf(page, k)) return;
       const { old, ...known } = ours;
-      const next: Item = !old ? ours : (await ofOldBrain(ours.slug)).last === 'page' ? { ...known, revision: page.revision } : ours;
+      const { last } = old ? await ofOldBrain(ours.slug) : { last: null };
+      if (ours.named && !last) { items.set({ ...ours, left: true }); return; }
+      const next: Item = last === 'page' ? { ...known, revision: page.revision } : ours;
       await run('delete_page', { slug: page.slug, expected_revision: page.revision, reason: 'Gone from Google' });
       items.set({ ...next, gone: true });
       ran.deleted++;
@@ -244,7 +275,7 @@ async function readGoogle(gbrain: GBrainConfig, config: RustNextConfig, source: 
   const ran: GoogleRun = { at: new Date().toISOString(), saved: 0, deleted: 0, waiting: 0, failing: [], errors: {}, notes: [] };
   // Without the list of items nobody could tell which pages came from Google, so all of them are read again.
   full ||= !existsSync(join(dir, 'google', `${source}.items`));
-  const pages = await pagesOf(gbrain, config, dir, source, root, ran);
+  const pages = await pagesOf(gbrain, config, dir, source, root, ran, settings);
   const waiting = new Map((settings.waiting ?? []).map(w => [w.k, w]));
   let kept = 0;
   const save = (now = true) => {
@@ -357,7 +388,7 @@ async function readGoogle(gbrain: GBrainConfig, config: RustNextConfig, source: 
       const named = { ...c, groups: c.groups.map(g => ({ id: g.id, name: groups[g.id] ?? null })) };
       const page = renderPersonPage(named, false, cfg.contactsDir);
       if (!page) return;
-      if (pages.items.has(k)) return pages.save(k, '', page.markdown);
+      if (pages.isKnown(k)) return pages.save(k, slugOf(page.relPath), page.markdown);
       // Another contact's page of this name stays his, also a deleted one. One that you wrote yourself stays yours.
       for (const slug of [personSlugFromContact(c, false, cfg.contactsDir)!, personSlugFromContact(c, true, cfg.contactsDir)!]) {
         const there = await pages.get(slug);
@@ -451,30 +482,39 @@ export function googleLines(ran: GoogleRun | undefined): string[] {
 const TUNING = ['--history-days', '--future-days', '--calendar-id', '--contacts-dir'];
 
 /** A Google source that came with a moved brain: its settings, how far that brain had read, and a line for each page. Null if it isn't one. */
-async function movedHere(config: RustNextConfig, source: string): Promise<{ settings: GoogleSettings; items: Item[] } | null> {
-  const { was, beside, pages } = (await ask(config, { op: 'filled', source, of: Object.values(ID_KEY), with: ['date', 'start', 'aliases', 'emails'] })).filled as { was: { config?: unknown } | null; beside: string[] | null; pages: OldPage[] };
+async function movedHere(config: RustNextConfig, source: string): Promise<{ settings: GoogleSettings; items: Item[]; naming: Map<string, Naming> } | null> {
+  const { was, beside, pages } = (await ask(config, { op: 'filled', source, of: Object.values(ID_KEY), with: ['date', 'start', 'aliases', 'emails', 'visibility'] })).filled as { was: { config?: unknown } | null; beside: string[] | null; pages: OldPage[] };
   const said = configThere(was?.config);
   if (said.kind !== 'google') return null;
   const { g_dir: _dir, g_managed: _managed, ...kept } = Object.fromEntries(Object.entries(said).filter(([key]) => key.startsWith('g_')));
   const cfg = parseGoogleSourceConfig(kept, ''), far = JSON.parse(beside?.[0] ?? '{}') as Partial<GoogleSoFar>;
   const since = Date.now() - cfg.historyDays * DAY, calendar = far.calendar_id ?? cfg.calendarId;
-  const items = new Map<string, Item>(), keptPages = new Set(said[KEPT_CONTACT_PAGES] as string[] | undefined);
+  const items = new Map<string, Item>(), naming = new Map<string, Naming>(), keptPages = new Set(said[KEPT_CONTACT_PAGES] as string[] | undefined);
   // One without that day was deleted here.
   const order = (p: OldPage) => p.deleted ? p.was?.deleted_at ?? '~' : '~~';
   // Whether Google's item or a person was why one is deleted the old brain didn't note, and there either came back with its item, as it does here.
-  // The last one counts: the live page, or else the one that was deleted last.
+  // A private live page counts before an open one, which everybody would read the news on. Of several the first counts, as it did there, or else the page
+  // that was deleted last. One that only its name makes a contact's counts if there is no other.
   for (const p of pages.sort((a, b) => order(a) < order(b) ? -1 : 1)) for (const [kind, key] of Object.entries(ID_KEY)) {
     const id = p.fields[key], date = p.fields[kind === 'e' ? 'start' : 'date'];
-    if (typeof id !== 'string' || !isPageOfItem({ ...p, frontmatter: p.fields, text: hasOnlyGoogles(p), kept: keptPages.has(keptContactPage(p.slug, id)) }, { [key]: id })) continue;
-    items.set(`${kind}:${id}`, {
-      k: `${kind}:${id}`, slug: p.slug, revision: '', old: true, ...(typeof date === 'string' ? { date } : {}), ...(kind === 'e' ? { cal: calendar } : {}),
+    if (typeof id !== 'string') continue;
+    const page = { ...p, frontmatter: p.fields, text: hasOnlyGoogles(p) || p.was_service, kept: keptPages.has(keptContactPage(p.slug, id)) };
+    const k = `${kind}:${id}`, named = !isSurelyPageOfItem(page, { [key]: id }), isPrivate = p.fields.visibility === 'private', before = items.get(k);
+    const is = { sure: !named, isPrivate, deleted: p.deleted, cameAlong: p.was !== null };
+    naming.set(`${k} ${p.slug}`, is);
+    if (!isPageOfItem(page, { [key]: id }, cfg.contactsDir)) continue;
+    if (before && (named !== !!before.named ? named : !before.gone && !before.left && (!isPrivate || naming.get(k)!.isPrivate))) continue;
+    // By the item alone: the page chosen for it.
+    naming.set(k, is);
+    items.set(k, {
+      k, slug: p.slug, revision: '', old: true, ...(named ? { named } : {}), ...(typeof date === 'string' ? { date } : {}), ...(kind === 'e' ? { cal: calendar } : {}),
       ...(!p.deleted ? {} : p.was?.deleted_at ? { gone: true as const } : { left: true as const }),
     });
   }
   const keyOf = (held: string) => held.startsWith('contact:') ? `c:${held.slice(8)}` : held.startsWith(`event:${calendar}:`) ? `e:${held.slice(calendar.length + 7)}` : held.includes(':') ? null : `t:${held}`;
   const waiting = new Set([...(far.gmail_pending_thread_ids ?? []).map(id => `t:${id}`), ...(far.failing ?? []).map(keyOf).filter(k => k !== null)]);
-  return { items: [...items.values()], settings: {
-    config: kept, ...(far.redact ? { redact_credentials: true } : {}), waiting: [...waiting].map(k => ({ k })),
+  return { items: [...items.values()], naming, settings: {
+    config: kept, own_pages: true, ...(far.redact ? { redact_credentials: true } : {}), waiting: [...waiting].map(k => ({ k })),
     ...(far.gmail_history_id && far.gmail_backfill_done && !far.gmail_gap_open ? { gmail: { history: far.gmail_history_id, since: far.gmail_backfill_cutoff_ms ?? since, read: far.gmail_newest_ms ?? 0 } } : {}),
     contacts: { token: far.contacts_relisting ? null : far.contacts_sync_token ?? null, fields: far.contacts_person_fields ?? '', groups: far.contact_groups ?? {} },
     ...(far.calendar_sync_token ? { calendar: { token: far.calendar_sync_token, id: calendar, since, ...(far.calendar_horizon_ms ? { horizon: far.calendar_horizon_ms } : {}) } } : {}),

@@ -113,7 +113,7 @@ impl Look<'_> {
         let may = now.filter(|s| {
             there
                 && s.state == State::Live
-                && self.access.may_read(&self.rights, &s.source, s.private)
+                && self.access.may_read(&self.rights, &s.source, s.is_for_its_owner())
         });
         let is = may.map(|s| s.quarantined);
         self.known.borrow_mut().insert(page, is);
@@ -156,10 +156,6 @@ impl Look<'_> {
     /// What is on the page.
     fn on(&self, page: u64) -> Result<bool> {
         Ok(self.look(page)? == Some(false))
-    }
-    fn is_deleted(&self, page: u64) -> Result<bool> {
-        let state = self.now.state(page)?;
-        Ok(matches!(state, State::Deleted | State::DeletedForGood))
     }
 
     fn link(&self, from: u64, id: u64) -> Result<Option<Link>> {
@@ -308,7 +304,7 @@ impl Look<'_> {
         let mut deleted = false;
         for p in pages {
             // One that he couldn't read anyway changes nothing for him, or he would know of it.
-            let may = |s: &Saved| self.access.may_read(&self.rights, &s.source, s.private);
+            let may = |s: &Saved| self.access.may_read(&self.rights, &s.source, s.is_for_its_owner());
             match self.now.saved(p)?.filter(may).map(|s| s.state) {
                 Some(State::Live) => return Ok(false),
                 Some(State::Deleted | State::DeletedForGood) => deleted = true,
@@ -392,7 +388,7 @@ impl Snapshot<'_> {
             }
             // The passages of a page that he couldn't read then may hold lines that it no longer has.
             let was = self.reader.saved(id)?.unwrap_or_default();
-            if !look.access.may_read(&look.rights, &was.source, was.private) {
+            if !look.access.may_read(&look.rights, &was.source, was.is_for_its_owner()) {
                 return Ok(Vec::new());
             }
             read()?.into_iter().map(|c| look.give(c)).collect()
@@ -599,10 +595,10 @@ impl Snapshot<'_> {
             Ok(out)
         })
     }
-    /// The timeline of a page. An entry is left out while the page of its event is deleted.
+    /// The timeline of a page, without the entries whose event is on a page the caller may not read or that is deleted.
     pub fn read_entries(&self, caller: &Caller, page: u64) -> Result<Vec<TimelineEntry>> {
         self.on_page(caller, page, |look, e: &TimelineEntry| {
-            Ok(!look.is_deleted(e.event_page)?)
+            Ok(e.event_page == 0 || look.on(e.event_page)?)
         })
     }
     /// The takes on a page that still stand, with who holds each.

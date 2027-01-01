@@ -1407,6 +1407,125 @@ fn a_forgotten_fact_stays_away_and_is_not_saved_again() {
     );
 }
 
+/// `gbrain.yml` keeps `raw/` and `deals/` out of Git.
+#[test]
+fn a_forgotten_fact_is_forgotten_in_git_too_if_one_page_with_it_stays_here() {
+    let mut b = Test::new("withdrawn-beside");
+    let bob = member("bob", "team");
+    std::fs::write(b.repo("team").join("gbrain.yml"), "storage:\n  db_only:\n    - raw/\n    - deals/\n").unwrap();
+    b.write("team", "people/dora", "text\n");
+    b.ok(&bob, "put_page", new_page("raw/call", "text\n", "r0"));
+    let say = |b: &Test, fact: &str, on: Value| {
+        let about = json!({ "fact": fact, "provenance": "chat", "share": true, "request_id": format!("{fact} {on}") });
+        b.ok(&bob, "remember", with(&about, on))["id"].clone()
+    };
+    let (dora, raw) = (json!({ "entity": "people/dora" }), json!({ "entity": "raw/call" }));
+    // On Git's pages and on the one here, forgotten as a fact about nobody. The other is only here.
+    let everywhere = say(&b, "Likes tea", json!({}));
+    let also = [say(&b, "Likes tea", dora.clone()), say(&b, "Likes tea", raw.clone())];
+    let here = say(&b, "Hidden words", raw.clone());
+    // Git has these words about that name, and not that there is such a page.
+    say(&b, "Offered much", json!({ "entity": "acme-example" }));
+    say(&b, "Paid much", json!({ "entity": "acme-example" }));
+    b.ok(&bob, "put_page", new_page("deals/acme-example", "text\n", "r1"));
+    let deal = say(&b, "Offered much", json!({ "entity": "deals/acme-example" }));
+    say(&b, "Paid much", json!({ "entity": "deals/acme-example" }));
+    b.commit("team");
+    for (r, id) in [("f1", &everywhere), ("f2", &here), ("f3", &deal)] {
+        b.ok(&bob, "forget", json!({ "fact_id": id, "request_id": r }));
+    }
+    for made_again in [false, true] {
+        if made_again {
+            b.rebuilt();
+        }
+        b.commit("team");
+        let there = b.git("team", &["ls-tree", "-r", "--name-only", "main"]);
+        assert_eq!((there.matches(".gbrain/withdrawals/").count(), there.contains("raw/")), (1, false), "{there}");
+        assert!(b.in_git("team", "people/dora").unwrap().contains("~~Likes tea~~"));
+        let all = b.git("team", &["log", "-p", "--all"]);
+        assert!(!all.contains("Hidden words") && !all.contains("raw/call") && !all.contains("deals/acme-example"), "{all}");
+        assert!(all.contains("~~Offered much~~"), "{all}");
+        assert!(b.text("team", "raw/call").unwrap().contains("~~Likes tea~~"));
+        for id in also.iter().chain([&here]) {
+            assert_eq!(b.code(&bob, "forget", json!({ "fact_id": id, "request_id": format!("again {id} {made_again}") })), "not_found");
+        }
+        for (fact, on) in [("Likes tea", &dora), ("Likes tea", &raw), ("Hidden words", &raw)] {
+            let again = with(&json!({ "fact": fact, "provenance": "chat", "share": true, "request_id": format!("{fact} {on} {made_again}") }), on.clone());
+            assert!(b.ask(&bob, "remember", again).unwrap_err().message.starts_with("fact_withdrawn"));
+        }
+    }
+    // What was kept out stays out when its folder isn't named any more.
+    std::fs::write(b.repo("team").join("gbrain.yml"), "storage:\n  db_only: []\n").unwrap();
+    let again = json!({ "fact": "Paid much", "entity": "deals/acme-example", "provenance": "chat", "share": true, "request_id": "r2" });
+    let later = b.ok(&bob, "remember", again)["id"].clone();
+    b.ok(&bob, "forget", json!({ "fact_id": later, "request_id": "f4" }));
+    b.commit("team");
+    let all = b.git("team", &["log", "-p", "--all"]);
+    assert!(all.contains("~~Paid much~~") && !all.contains("deals/acme-example"), "{all}");
+}
+
+#[test]
+fn git_hears_that_a_fact_was_replaced_by_one_that_stays_here() {
+    let mut b = Test::new("replaced-beside");
+    let bob = member("bob", "team");
+    std::fs::write(b.repo("team").join("gbrain.yml"), "storage:\n  db_only:\n    - raw/\n").unwrap();
+    b.write("team", "people/dora", "text\n");
+    b.ok(&bob, "put_page", new_page("raw/call", "text\n", "r0"));
+    b.ok(&bob, "put_page", new_page("raw/note", "text\n", "r1"));
+    let say = |b: &Test, fact: &str, more: Value| {
+        let about = json!({ "fact": fact, "provenance": "chat", "share": true, "request_id": format!("{fact} {more}") });
+        let said = b.ok(&bob, "remember", with(&about, more.clone()));
+        assert_eq!(b.ok(&bob, "remember", with(&about, more.clone())), said);
+        let is_here = more["entity"].as_str().is_some_and(|e| e.starts_with("raw/"));
+        assert_eq!(said["persistence"]["git_state"], if is_here { "private" } else { "queued" }, "{said}");
+        said["id"].clone()
+    };
+    let (opens, tea) = (say(&b, "Opens in May", json!({})), say(&b, "Likes tea", json!({})));
+    let closes = say(&b, "Closes in June", json!({ "entity": "raw/note" }));
+    b.commit("team");
+    let hidden = json!({ "entity": "raw/call", "replaces": opens });
+    let moved = say(&b, "Opens in the hidden month", hidden.clone());
+    b.commit("team");
+    // It doesn't say that Git has the new one.
+    assert_eq!(say(&b, "Opens in the hidden month", hidden.clone()), moved);
+    let state = |b: &Test, fact: &str, more: &Value| {
+        let said = b.ok(&bob, "get_write_request", json!({ "request_id": format!("{fact} {more}") }));
+        said["persistence"]["git_state"].clone()
+    };
+    let loose = b.in_git("team", "memory/unattributed").unwrap();
+    assert!(loose.contains("~~Opens in May~~") && loose.contains("superseded by a fact on another page"), "{loose}");
+    // The other way round, and between two that both stay here.
+    say(&b, "Closes in July", json!({ "entity": "people/dora", "replaces": closes }));
+    say(&b, "Opens in the last month", json!({ "entity": "raw/note", "replaces": moved }));
+    b.ok(&bob, "forget", json!({ "fact_id": tea, "request_id": "f1" }));
+    say(&b, "Sells bread", json!({}));
+    for made_again in [false, true] {
+        if made_again {
+            b.rebuilt();
+            assert_eq!(state(&b, "Opens in the hidden month", &hidden), "private");
+        }
+        b.commit("team");
+        let loose = b.in_git("team", "memory/unattributed").unwrap();
+        assert!(loose.contains("~~Likes tea~~") && loose.contains("| Sells bread |"), "{loose}");
+        assert!(b.in_git("team", "people/dora").unwrap().contains("| Closes in July |"));
+        let all = b.git("team", &["log", "-p", "--all"]);
+        assert!(!all.contains("raw/") && !all.contains("hidden month") && !all.contains("last month"), "{all}");
+        assert!(b.text("team", "raw/note").unwrap().contains("superseded by a fact on people/dora"));
+        assert!(b.text("team", "raw/call").unwrap().contains("superseded by a fact on raw/note"));
+        assert!(b.text("team", "raw/note").unwrap().contains("| Opens in the last month |"));
+    }
+    // Nor when the checkout is gone, and what is in Git isn't said to be here.
+    let cake = say(&b, "Sells cake", json!({}));
+    let hidden = json!({ "entity": "raw/call", "replaces": cake });
+    let pie = say(&b, "Sells pie", hidden.clone());
+    let open = json!({ "entity": "people/dora", "replaces": pie });
+    say(&b, "Sells tarts", open.clone());
+    b.commit("team");
+    b.without("team");
+    assert_eq!(state(&b, "Sells pie", &hidden), "private");
+    assert_eq!(state(&b, "Sells tarts", &open), "committed");
+}
+
 #[test]
 fn a_source_that_is_private_as_a_whole_is_in_git_and_for_one_person() {
     let mut b = Test::new("whole");
@@ -1866,5 +1985,58 @@ fn a_fact_without_its_own_page_is_forgotten_by_its_row() {
             let all = now.read_facts(&bob.caller, p, 9).unwrap().items;
             assert_eq!(all.iter().filter(|f| f.1.expired_at.is_empty()).count(), 2);
         }
+    }
+}
+
+/// Somebody who got a part of a long page and sends it back as the whole one would delete the rest. The other engines refuse it too.
+#[test]
+fn a_long_page_is_not_replaced_by_a_part_of_it() {
+    let b = Test::new("long");
+    let line = "A line of a long page that nobody reads at once.\n";
+    let long = format!("---\ntitle: Long\n---\n\n{}", line.repeat(8000));
+    let bob = member("bob", "team");
+    let put = |text: &str, more: Value, r: &str| with(&new_page("long", text, r), more);
+    b.ok(&bob, "put_page", new_page("long", &long, "r1"));
+    let read = b.revision("team", "long");
+    let part = line.repeat(100);
+    let half = line.repeat(4100);
+    for (name, r) in [("put_page", "a"), ("capture", "b")] {
+        let code = |text: &str, more: Value, n: u8| b.code(&bob, name, put(text, more, &format!("{r}{n}")));
+        assert_eq!(code(&part, json!({ "expected_revision": read }), 1), "page_shrink_refused");
+        assert_eq!(code("", json!({ "expected_revision": read }), 2), "page_shrink_refused");
+        assert_eq!(code(&part, json!({ "force": true }), 3), "revision_required");
+        assert_eq!(code(&long, json!({ "force": true }), 4), "revision_required");
+        // An old revision doesn't get past it with force either.
+        assert_eq!(code(&half, json!({ "force": true, "expected_revision": "0".repeat(64) }), 5), "invalid_params");
+        assert_eq!(code(&half, json!({ "expected_revision": "0".repeat(64) }), 6), "revision_conflict");
+    }
+    assert_eq!(b.revision("team", "long"), read);
+    // What is most of it is a change, and so is less if he says so.
+    b.ok(&bob, "put_page", put(&half, json!({ "expected_revision": read }), "r2"));
+    b.ok(&bob, "put_page", put(&long, json!({ "expected_revision": b.revision("team", "long") }), "r3"));
+    b.ok(&bob, "put_page", put(&part, json!({ "expected_revision": b.revision("team", "long"), "allow_shrink": true }), "r4"));
+    assert_eq!(b.text("team", "long").unwrap(), by_agent(&part));
+
+    // At the terminal a page is read whole.
+    b.ok(&local(), "put_page", put(&long, json!({ "force": true }), "r5"));
+    b.ok(&local(), "put_page", put(&part, json!({ "force": true }), "r6"));
+}
+
+#[test]
+fn a_page_is_emptied_only_by_whoever_says_so() {
+    let b = Test::new("empty");
+    let put = |text: &str, more: Value, r: &str| with(&new_page("a", text, r), more);
+    for (who, r) in [(member("bob", "team"), "b"), (local(), "l")] {
+        b.ok(&who, "put_page", put("She likes tea.\n", json!({ "force": true }), &format!("{r}0")));
+        let read = b.revision("team", "a");
+        for (n, text) in ["", "\n \n", "---\ntitle: A\n---\n"].iter().enumerate() {
+            for (name, how) in [("put_page", json!({ "force": true })), ("capture", json!({ "expected_revision": read }))] {
+                assert_eq!(b.code(&who, name, put(text, how, &format!("{r}{name}{n}"))), "invalid_params", "{name} {text:?}");
+            }
+        }
+        assert_eq!(b.revision("team", "a"), read);
+        b.ok(&who, "put_page", put("", json!({ "expected_revision": read, "allow_empty": true }), &format!("{r}1")));
+        // One without a text may stay so.
+        b.ok(&who, "put_page", put("---\ntitle: A\n---\n", json!({ "force": true }), &format!("{r}2")));
     }
 }

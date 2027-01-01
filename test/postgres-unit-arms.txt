@@ -63,6 +63,8 @@ test/atom-retirement-keeps-trust-9456.test.ts
 test/attachments-follow-their-page-13109.test.ts
 test/attribution-backfill-history.test.ts
 test/auth-create-member-scopes.test.ts
+test/background-jobs-do-what-was-asked.test.ts
+test/background-names-its-target-15023.test.ts
 test/background-rerun-after-completion-12403.test.ts
 test/backlinks-type-exists-gbra449.test.ts
 test/backstop-same-page-shadow-managed-6333.test.ts
@@ -898,6 +900,7 @@ test/link-transitions-source-migration-gst2228.test.ts
 test/links-attendance-blocked.test.ts
 test/links-extraction-yield.test.ts
 test/links-fence-rename-softdelete-13094.test.ts
+test/links-give-way.test.ts
 test/links-resolution-connection-loss.test.ts
 test/links-second-period-13059.test.ts
 test/links-to-renamed-and-accented-pages-12528.test.ts
@@ -964,11 +967,13 @@ test/mentions-archived-sources-11441.test.ts
 test/mentions-managed.test.ts
 test/migrate-after-backup-restore.serial.test.ts
 test/migration-0-53-host-move-7900.test.ts
+test/migration-0-53-own-lease.test.ts
 test/migration-managed-read-indexes.test.ts
 test/migration-persistence-foreground-committed-index.test.ts
 test/migration-persistence-request-id-index.test.ts
 test/migration-persistence-request-slug-index.test.ts
 test/migration-persistence-request-window-indexes.test.ts
+test/migration-quiet-read-indexes.test.ts
 test/mirror-keep-deleted.test.ts
 test/mirror-readonly-write-through-7098.test.ts
 test/mount-init-safety-wave-part3.serial.test.ts
@@ -1022,6 +1027,7 @@ test/page-embedding-install-batch.test.ts
 test/page-embedding-lease.serial.test.ts
 test/page-facts-embedded-on-save.serial.test.ts
 test/page-history-guards-gbra286.test.ts
+test/page-id-lookups.test.ts
 test/page-move-keeps-records.test.ts
 test/page-prepare-shared-origin-6517.test.ts
 test/page-purge-batch-sweep-6884.test.ts
@@ -1291,6 +1297,8 @@ test/qm-scope-writes.test.ts
 test/quarantine-scan-page-kind.test.ts
 test/queued-rebuild-kept-13556.test.ts
 test/queued-rebuild-segmented-13556.test.ts
+test/quiet-bookkeeping-reads.test.ts
+test/quiet-link-sweeps.test.ts
 test/rank-entities-plan-parity.test.ts
 test/read-meta-diag.test.ts
 test/read-only-nowrite-guard.test.ts
@@ -1471,6 +1479,7 @@ test/slash-command-args-scrubber.test.ts
 test/sleeping-computer-save.test.ts
 test/slug-move-keeps-trust-9735.test.ts
 test/slug-spelling-index.test.ts
+test/source-chunk-counts-from-index.test.ts
 test/source-lifecycle-dry-run-physical-root-6849.test.ts
 test/source-purge-stranded-pages-7072.test.ts
 test/source-resolver-auxiliary-sources-13025.test.ts
@@ -1542,6 +1551,7 @@ test/sync-full-sparse-symlink-preserve-13029.test.ts
 test/sync-full-unchanged-code-13279.test.ts
 test/sync-full-untracked-import-5459.test.ts
 test/sync-full-writes-only-uncommitted.test.ts
+test/sync-gives-way-gbra108.test.ts
 test/sync-group-member-order.test.ts
 test/sync-handler-drain-6706.test.ts
 test/sync-history-read-budget.test.ts

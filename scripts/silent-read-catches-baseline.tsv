@@ -798,7 +798,6 @@ src/core/context/hook-heartbeat.ts#recordAndRelayReceipt	catch_empty	1
 src/core/context/hook-heartbeat.ts#writeHeartbeat	catch_empty	1
 src/core/context/pressure.ts#readPressureGate	promise_catch_empty	3
 src/core/context/pressure.ts#readState	catch_empty	1
-src/core/context/pressure.ts#readTranscriptPressure	catch_empty	1
 src/core/context/pressure.ts#writeState	catch_empty	1
 src/core/context/proactive-brief.ts#briefEnabled	catch_empty	1
 src/core/context/proactive-brief.ts#counterpartyEmails	capability_refusal_swallowed	1
@@ -1441,7 +1440,6 @@ src/core/persistence/sync-freshness.ts#readFreshnessTarget	promise_catch_empty	1
 src/core/persistence/sync-ghosts.ts#countSyncGhosts	capability_refusal_swallowed	1
 src/core/persistence/sync-ghosts.ts#countSyncGhosts	promise_catch_empty	1
 src/core/persistence/sync-ghosts.ts#startScan<anon@2>	capability_refusal_swallowed	1
-src/core/persistence/sync-git-stream.ts#loadCleanProbes	catch_empty	1
 src/core/persistence/sync-git-stream.ts#probeDirtiness	catch_empty	1
 src/core/persistence/sync-git-stream.ts#racyFloor	catch_empty	1
 src/core/persistence/sync-group.ts#whole	promise_catch_empty	1

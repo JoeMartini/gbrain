@@ -180,6 +180,7 @@ sync --dim
 relay --expired
 identity --apply
 recall --as-context
+engine --cached
 @think --source
 upgrade --slugs-file
 bootstrap --minimal
@@ -209,6 +210,7 @@ upgrade --migration
 jobs --drain
 imessage-attachment --page
 init --oversized
+skillopt --as
 auth --origin
 guests --to
 @beliefs --source
@@ -355,6 +357,7 @@ capture --session
 trust --expand-transcripts
 takes --kind
 doctor --save
+skillopt --progress-json
 works --quiet
 sources --config
 upgrade --resume
@@ -860,6 +863,7 @@ bootstrap --auto
 jobs --non-interactive
 anomalies --help
 projections --json
+skillopt --quiet
 integrity --self-transfer
 smoke-test --json
 hook --path
@@ -887,6 +891,7 @@ diag --role
 doctor --progress-interval
 backup --no-accept-pending
 repos --unindexed
+jobs --max-runtime
 reindex-code --background
 identity --limit
 check-update --force-retry
@@ -1728,6 +1733,7 @@ init --no-extract
 hook --get-all
 migrate --held
 self-upgrade --tags
+skillopt --wait
 maintain --prefer
 google --yes
 autopilot --dir
@@ -2141,6 +2147,7 @@ connectors --try-oauth
 status --strategy
 skills-loop --show
 diag --limit
+skillopt --no-accept-pending
 jobs --max-rss
 lint --probe
 jobs --segmented
@@ -2987,6 +2994,7 @@ loops --as-of
 init --lanes
 status --diff-filter
 projections --now
+engine --max-bytes
 lint --no-accept-pending
 git --no-recurse-submodules
 repair --dry-run
@@ -4262,6 +4270,7 @@ facts --retry-model
 repair --skip
 init --parked-code
 autopilot --repo
+setup --port
 book-mirror --timeout-ms
 embed --stale
 maintain --max-jobs
@@ -4837,6 +4846,7 @@ config --gbrain-bin
 telemetry --force
 post-upgrade --no-gskills
 quarantine --limit
+skillopt --accept-pending
 profile --source
 protocol --only
 git --porcelain
@@ -5823,6 +5833,7 @@ maintain --send-guard
 recall --background
 status --reason
 auth --all-new
+engine --full
 upgrade --no-worker
 sync --retry-failed
 jobs --raw
@@ -6095,6 +6106,7 @@ orphans --limit
 lint --others
 correct --tools-json
 recall --until
+skillopt --timings
 jobs --household-members
 custody --version
 onboard --patch
@@ -6739,6 +6751,7 @@ book-mirror --slug
 status --no-embed
 doctor --no-gpg-sign
 google --migrate-only
+sync --port
 reinit-pglite --key
 features --non-interactive
 init --restart-only
@@ -7241,6 +7254,7 @@ upgrade --force-orchestrator
 extract --confirm-relocated-root
 jobs --out
 init --verbose
+skillopt --timeout
 skill-resolver --shadow-log
 maintain --background
 mcp --bound-tools
@@ -8374,6 +8388,7 @@ doctor --remotes
 jobs --brief
 profile --term
 status --no-pull
+skillopt --progress-interval
 skill-resolver --harness
 embeddings --embedding-model
 mcp --url
@@ -8391,6 +8406,7 @@ orphans --help
 doctor --confirm-quiesced
 identity --may-act-for
 decide --recommended
+engine --include-guardian
 wakeshift --max-cost
 maintain --replaces
 maintain --path
@@ -8558,6 +8574,7 @@ agent --allow-old-serve
 sources --after
 onboard --domain
 maintain --output
+skillopt --explain
 config --header
 dedupe --slugs
 trust --explain
@@ -8854,7 +8871,6 @@ creds --content-root
 facts --dry-run
 embeddings --shm-mb
 book-mirror --patch
-engine --absolute-git-dir
 works --follow
 edge-proposals --json
 extract --timings
@@ -9053,6 +9069,7 @@ connect --http
 trust --relower
 extract --force
 skill-resolver --after
+skillopt --room
 people --brain
 decide --provenance
 edge-proposals --surface

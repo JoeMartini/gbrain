@@ -17,6 +17,8 @@ use gbrain_sources::{Move, State};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 
+/// The size of a page from which on somebody may have got only a part of it.
+const LONG: usize = 256 * 1024;
 const NOT_THERE: &str = "There is no such page, or you can't read it.";
 
 fn not_there<T>(slug: &str) -> Result<T> {
@@ -89,9 +91,10 @@ impl Ask<'_> {
             .as_ref()
             .map_or_else(|| parts(&page.seen), |b| (&*b.truth, &*b.timeline));
         let fields = &page.page.frontmatter;
+        let is_closed = self.host.store().snapshot()?.unchecked().is_closed_with_another(page.number)?;
         let mut out = json!({
             "slug": page.page.slug, "source_id": page.source, "type": page.page.kind, "title": page.page.title, "revision": revision(&page.seen),
-            "visibility": self.visibility(&page.source, page.is_private()), "frontmatter": fields,
+            "visibility": self.visibility(&page.source, page.is_private() || is_closed), "frontmatter": fields,
             "tags": fields.get("tags").cloned().unwrap_or_else(|| json!([])), "persistence": self.in_git(&page.source, &page.newest.state),
         });
         let mut notices = Vec::new();
@@ -236,17 +239,20 @@ impl Ask<'_> {
             .map_or(Ok(None), |p| now.unchecked().get::<Page>(p, 0))?
             .is_some_and(|p| p.is_private())
             || access.is_closed(source, slug);
+        // What it was made from can be closed, and then so is this, without a mark.
+        let mut is_closed = page.map_or(Ok(false), |p| now.unchecked().is_closed_with_another(p))?;
         // A brain that was made again has no deleted page, and knows it from what it said.
         if let Some(text) = &last {
             was_private |= match Files.read(source, &path, text.as_bytes()) {
                 Ok(Some(t)) => {
-                    let (page, body) = (&t.content.page, &t.content.body);
-                    now.unchecked().was_private_text(source, slug, page, body)?
+                    let (said, body) = (&t.content.page, &t.content.body);
+                    is_closed |= now.unchecked().is_closed(page.unwrap_or_default(), said)?;
+                    now.unchecked().was_private_text(source, slug, said, body)?
                 }
                 _ => now.unchecked().has_private_texts(source, slug)?,
             };
         }
-        let may = |text: &String| self.owns(&access, source) || !was_private && is_open(text);
+        let may = |text: &String| self.owns(&access, source) || !was_private && !is_closed && is_open(text);
         Ok(last.filter(may).map(|text| (path, text, was_private)))
     }
     fn get_deleted(&self, slug: &str) -> Result<Value> {
@@ -413,6 +419,50 @@ impl Ask<'_> {
         })
     }
 
+    /// Whether this text can be all of the page that he read, and not the part of it that he got. The rules of the other engines, in large-page-guard.ts.
+    /// Every size is of what he may read, so that none tells him of the rest.
+    fn is_whole(&self, old: &str, new: &str) -> Result<()> {
+        let (had, has) = (text_below(old).len(), text_below(new).len());
+        let is_capture = self.name == "capture";
+        // On the brain's own machine a page is always read whole.
+        if had > LONG && !self.who.caller.local {
+            if self.p.expected_revision.is_none() {
+                return refuse(
+                    "revision_required",
+                    format!("The page has {had} bytes. One with more than {LONG} is only replaced by whoever names the revision that he read, also with force. Nothing was saved."),
+                    "Change a part of it with edit_page, or send all of it with expected_revision. get_page gives the revision.",
+                );
+            }
+            if has < had.div_ceil(2) && !self.p.allow_shrink {
+                return refuse(
+                    "page_shrink_refused",
+                    format!("The page has {had} bytes and this text {has}, which is less than half. Who sends a part of a long page as the whole one deletes the rest. Nothing was saved."),
+                    if is_capture {
+                        "Change a part of it with edit_page. If this is all that the page should say, use put_page with expected_revision and allow_shrink: true."
+                    } else {
+                        "Change a part of it with edit_page. If this is all that the page should say, pass allow_shrink: true."
+                    },
+                );
+            }
+        }
+        let says = |file: &str| {
+            let (above, below) = parts(file);
+            !above.trim().is_empty() || !below.trim().is_empty()
+        };
+        if self.p.allow_empty || says(new) || !says(old) {
+            return Ok(());
+        }
+        refuse(
+            "invalid_params",
+            "The page has a text, and this one is empty. Nothing was saved.",
+            if is_capture {
+                "Send the text. To empty the page, use put_page with allow_empty: true."
+            } else {
+                "Send the text. To empty the page all the same, pass allow_empty: true."
+            },
+        )
+    }
+
     pub fn put_page(&self) -> Result<Value> {
         let slug = self.slug()?;
         let Some(new) = &self.p.content else {
@@ -422,9 +472,19 @@ impl Ask<'_> {
                 "Pass the whole page as Markdown in content.",
             );
         };
+        if self.p.force && self.p.expected_revision.is_some() {
+            return refuse(
+                "invalid_params",
+                "expected_revision and force contradict each other. Nothing was saved.",
+                "Pass expected_revision alone to change what you read, or force alone to write over whatever is there.",
+            );
+        }
         self.save(|| {
             let source = self.target()?;
             let old = self.to_change(&source, &slug)?;
+            if let Some(old) = &old {
+                self.is_whole(&old.seen, new)?;
+            }
             let before = if old.is_none() { self.page_called(&source, &slug)? } else { None };
             let mut plan = self.changed(source, &slug, old.as_ref(), new, false)?;
             if let Some(p) = before {
