@@ -343,6 +343,8 @@ export const BRAIN_CHECK_NAMES: ReadonlySet<string> = new Set([
   'slug_path_mismatch',
   // #6729: inexact renames whose identity sync did not keep, until the pair gets a disposition (doctor/checks/rename-identity-downgrades.ts).
   'rename_identity_downgrades',
+  // Pages whose file came in without most of its Timeline in the last 30 days (doctor/checks/timeline-cut.ts).
+  'timeline_cut_by_file',
   // Pages stored under an older spelling of their name, until `gbrain repair slug-spelling` moves them (doctor/checks/legacy-slug-spellings.ts).
   'legacy_slug_spellings',
   // #6609: live pages of a classic checkout whose recorded file a full sync would not find (doctor/checks/missing-recorded-files.ts).
@@ -357,6 +359,8 @@ export const BRAIN_CHECK_NAMES: ReadonlySet<string> = new Set([
   'sync_landing_gaps',
   // #6712: live pages whose database-only edit an incremental sync overwrote without a hold (doctor/checks/overwritten-edits.ts).
   'sync_overwritten_db_edits',
+  // Text written into a page's file while gbrain replaced it, kept because it could not go back by itself (doctor/checks/late-text.ts).
+  'late_text_kept',
   // #8071: rows a managed sync's checkpoint moved past, compared with the file at the checkpoint commit (doctor/checks/rows-behind.ts).
   'sync_rows_behind_checkpoint',
   // #7891: provenance stamps and trust markers a write removed before #7892 (doctor/checks/provenance-stamp-drift.ts).
@@ -458,6 +462,8 @@ export const OPS_CHECK_NAMES: ReadonlySet<string> = new Set([
   'home_dir_in_worktree',
   // Encrypted credentials on this machine: local owner only, never recorded (doctor/checks/custody.ts).
   'custody',
+  // Keys that come from 1Password: local owner only, never recorded (doctor/checks/onepassword-sync.ts).
+  'onepassword_sync',
   'mount_path_boundary',
   'spend_hook',
   // #13791: child safety alerts and requests the relay never got to the parent (doctor/checks/relay-parent-cards.ts).

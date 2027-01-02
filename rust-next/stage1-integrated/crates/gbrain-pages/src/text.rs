@@ -3,10 +3,8 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-/// What JavaScript takes for a space. Today's GBrain reads files with it, and Rust's own idea differs in two characters.
-pub fn space(c: char) -> bool {
-    c == '\u{feff}' || c.is_whitespace() && c != '\u{85}'
-}
+pub use gbrain_records::slug::space;
+
 pub fn trim(s: &str) -> &str {
     s.trim_matches(space)
 }
@@ -120,7 +118,7 @@ pub fn timeline_heading(line: &str) -> Option<&str> {
     (word.len() < line.len() && ends).then_some(rest)
 }
 /// `- 2024-05-01: …`, or only a year.
-fn is_dated(line: &str) -> bool {
+pub fn is_dated(line: &str) -> bool {
     let line = line.trim_start_matches(space);
     let Some(rest) = line
         .strip_prefix(['-', '*', '+'])

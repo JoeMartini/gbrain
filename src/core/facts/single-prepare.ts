@@ -24,6 +24,8 @@ import { oldKey } from '../entities/name-key.ts';
 import { storedContentOrigin } from '../trust/tier.ts';
 import { normalizeLoweredClaim } from './withdrawal-schema.ts';
 import { tryParseEmbedding } from '../utils.ts';
+import { withoutEarlierReadings, type Reading } from './figure-series.ts';
+import { isListFacetMetric } from '../profile/facets.ts';
 import { carriedDetails, matchCopies, sameWording, type StatedDetails } from './restatement.ts';
 
 export type FactCandidate = FactRow & { source_markdown_slug: string | null; row_num: number | null };
@@ -50,6 +52,8 @@ export interface SingleFactIntent {
   page_slug?: string;
   /** A typed new fact's claim slot (remember): it never supersedes a typed fact in another slot (typed-claim.ts sameClaimSlot). Unset (untyped): not checked. */
   slot?: { claim_metric: string | null; claim_unit: string | null; claim_period: string | null; valid_from: Date | string | null };
+  /** The figure a fact gbrain read by itself states, with its date: an earlier reading is no copy of it once the figure moved (figure-series.ts). `stated` names its own. */
+  reading?: Reading;
   /** What the caller stated beside the text (remember): a copy of the text is a duplicate only when it says that too (restatement.ts). Unset: the text alone decides. */
   stated?: StatedDetails;
 }
@@ -184,6 +188,7 @@ export function factDedupProvenanceSql(alias: string, pageSlug: string | undefin
   return ` AND ${remoteProvenanceFloorSql(alias)} AND ${callerAccessRecord() !== null ? privateEntityFilterForCaller(alias, true) : remoteEntityFloorSql(alias, true)}`;
 }
 
+/** Copies read of a text that states no figure. Of one that does, all are read: which one is repeated depends on when each was told. */
 const EXACT_MATCH_LIMIT = 50;
 
 const FILLER = new Set(['a', 'an', 'the', 'of', 'for', 'to']);
@@ -244,13 +249,16 @@ export async function decideSingleFact(engine: BrainEngine, sourceId: string, in
       AND ${input.page_slug ? 'source_markdown_slug=$6' : `($6::text IS NULL AND NOT ${onOwnedMemoryPageSql('facts')})`}
   )
   SELECT * FROM cand facts WHERE ${projectionEligibleSql('facts', 'facts', undefined)}${factDedupProvenanceSql('facts', input.page_slug, opts.excludePrivate === true)}
-  ORDER BY fact=$4 DESC, id${input.stated ? '' : ` LIMIT ${EXACT_MATCH_LIMIT}`}`, [sourceId, input.entity_slug, input.visibility, input.fact, input.attributed_to ?? null, input.page_slug ?? null])))
+  ORDER BY fact=$4 DESC, id${input.stated || input.reading?.claim_value != null ? '' : ` LIMIT ${EXACT_MATCH_LIMIT}`}`, [sourceId, input.entity_slug, input.visibility, input.fact, input.attributed_to ?? null, input.page_slug ?? null])))
     .map(row => ({ ...row, id: Number(row.id) }));
   // The fingerprint ignores case and punctuation, so "is -5" matches "is 5" and only the marks tell them apart. A save
   // nobody asked for drops identical text only (#13216).
   const textOnly = copies.length > 0 && opts.dropOnly && (opts.dedupVetoMode ?? await readDedupVetoMode(engine)) === 'on';
   const marks = claimMarks(input.fact);
-  const same = copies.filter(copy => textOnly ? sameStatementText(copy.fact, input.fact) : claimMarks(copy.fact) === marks);
+  const stated = input.stated?.claim && { ...input.stated.claim, valid_from: input.stated.valid_from ?? input.stated.asOf ?? new Date(), ...(input.stated.valid_from ? {} : { id: Infinity }) };
+  const same = await runScoped(() => withoutEarlierReadings(engine, { sourceId, entity: input.entity_slug, excludePrivate: opts.excludePrivate === true || input.visibility === 'world' && !input.stated, page: input.page_slug,
+    seen: factDedupProvenanceSql('facts', input.page_slug, opts.excludePrivate === true), undated: stated && !input.stated!.valid_from ? input.fact : undefined }, stated ?? input.reading,
+    copies.filter(copy => textOnly ? sameStatementText(copy.fact, input.fact) : claimMarks(copy.fact) === marks)));
   if (!input.stated && same[0]) return { status: 'duplicate', candidate: same[0] };
   const match = input.stated ? matchCopies(same, input.fact, input.stated) : null;
   if (match) return match.restatement === 'repeat' ? { status: 'duplicate', candidate: match.copy }
@@ -266,7 +274,9 @@ export async function decideSingleFact(engine: BrainEngine, sourceId: string, in
       if (own && threshold !== null && own.score >= threshold && keepsEveryWord(own.candidate.fact, input.fact)) return { status: 'superseded', candidate: own.candidate };
       // Preserve manual same-kind supersession on the highest-cosine candidate only (B1).
       if (opts.dropOnly !== true && top.candidate.kind === input.kind) {
-        if (cosineVerdict(lane, top.score, input.fact, top.candidate.fact, threshold) === 'duplicate') {
+        // A second allergy or hard limit sounds like the first and both hold (#14122), so only `replaces` ends one.
+        const list = isListFacetMetric(input.slot?.claim_metric) || isListFacetMetric(top.candidate.claim_metric);
+        if (!list && cosineVerdict(lane, top.score, input.fact, top.candidate.fact, threshold) === 'duplicate') {
           return { status: 'superseded', candidate: top.candidate, alike };
         }
       } else {

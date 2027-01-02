@@ -260,6 +260,7 @@ import type { PageCountQuery, PageCounts, TypeGrouper } from './page-counts.ts';
 import * as healthImpl from './engine-sql/health.ts';
 import { resolveEntityTypes } from './schema-pack/entity-types.ts';
 import * as pagesImpl from './engine-sql/pages.ts';
+import { handOverRestatedFacts } from './engine-sql/restated-facts.ts';
 import * as entityKeysImpl from './engine-sql/entity-keys.ts';
 import type { EntityKeyRow, EntityKeyRowsOpts } from './engine-sql/entity-keys.ts';
 import * as identityDecisionsImpl from './engine-sql/identity-decisions.ts';
@@ -326,6 +327,7 @@ export function cancelSettleMs(): number {
 import type { RawQuery, SqlExecutor } from './engine-sql/executor.ts';
 import { scopedRead, unscopedExecutor } from './engine-sql/brands.ts';
 import { writerStamp } from './persistence/writer-versions.ts';
+import { FOLDER_OF_DOCUMENT } from './types.ts';
 import { wellFormedJson } from './text-safe.ts';
 import { ENGINE_ROOT } from './engine-root.ts';
 import { insertEvalCandidate } from './feedback/store.ts';
@@ -1251,7 +1253,11 @@ export class PostgresEngine implements BrainEngine {
   }
 
   async softDeletePage(slug: string, opts?: { sourceId?: string }): Promise<{ slug: string } | null> {
-    return pagesImpl.softDeletePage(this.engineSql, slug, opts);
+    return this.transaction(async tx => {
+      const sql = (tx as PostgresEngine).engineSql, deleted = await pagesImpl.softDeletePage(sql, slug, opts);
+      if (deleted) await handOverRestatedFacts(sql.executeRaw.bind(sql), { sourceId: opts?.sourceId, leaving: [deleted.slug] });
+      return deleted;
+    });
   }
 
   /**
@@ -1262,11 +1268,21 @@ export class PostgresEngine implements BrainEngine {
    * eventual hard delete.
    */
   async softDeletePages(slugs: string[], opts: { sourceId: string }): Promise<string[]> {
-    return pagesImpl.softDeletePages(this.engineSql, slugs, opts);
+    if (!slugs.length) return [];
+    return this.transaction(async tx => {
+      const sql = (tx as PostgresEngine).engineSql, deleted = await pagesImpl.softDeletePages(sql, slugs, opts);
+      if (deleted.length) await handOverRestatedFacts(sql.executeRaw.bind(sql), { sourceId: opts.sourceId, leaving: deleted });
+      return deleted;
+    });
   }
 
   async restorePage(slug: string, opts?: { sourceId?: string }): Promise<boolean> {
-    return this.transaction(async tx => { await assertRevivalUnclaimed(tx, slug, opts?.sourceId); return pagesImpl.restorePage((tx as PostgresEngine).engineSql, slug, opts); });
+    return this.transaction(async tx => {
+      await assertRevivalUnclaimed(tx, slug, opts?.sourceId);
+      const sql = (tx as PostgresEngine).engineSql, restored = await pagesImpl.restorePage(sql, slug, opts);
+      if (restored) await handOverRestatedFacts(sql.executeRaw.bind(sql), { sourceId: opts?.sourceId, arrived: slug });
+      return restored;
+    });
   }
 
   async purgeDeletedPages(
@@ -3312,11 +3328,11 @@ export class PostgresEngine implements BrainEngine {
     // Source-scope for remote / federated callers; unscoped only for trusted
     // local callers (same posture as searchKeyword's sourceIds filter).
     const scope = opts?.sourceIds && opts.sourceIds.length > 0
-      ? sql`WHERE source_id = ANY(${opts.sourceIds}::text[])`
+      ? sql`AND source_id = ANY(${opts.sourceIds}::text[])`
       : sql``;
     // id DESC breaks ties: PGLite's clock ticks in milliseconds, so rows written in one millisecond share created_at.
     const rows = await sql`
-      SELECT id, source_id, source_type, source_ref, pages_updated, summary, created_at FROM ingest_log ${scope} ORDER BY created_at DESC, id DESC LIMIT ${limit}
+      SELECT id, source_id, source_type, source_ref, pages_updated, summary, created_at FROM ingest_log WHERE source_type <> ${FOLDER_OF_DOCUMENT} ${scope} ORDER BY created_at DESC, id DESC LIMIT ${limit}
     `;
     // Belt-and-suspenders source_id fallback for any pre-v50 row.
     return (rows as unknown as IngestLogEntry[]).map(r => ({

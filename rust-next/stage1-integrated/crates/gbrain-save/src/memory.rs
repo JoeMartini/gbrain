@@ -77,6 +77,17 @@ impl Place {
     }
 }
 
+/// Whether the user said it or may have. An agent's own conclusion has a note that says so, in the file or in the database it was copied from.
+fn is_said(fact: &rows::Fact) -> bool {
+    let copied = fact.kept["postgres"].as_str().and_then(|row| serde_json::from_str::<Value>(row).ok());
+    let origin = copied.as_ref().map_or(&fact.kept, |row| &row["write_origin"])["content_origin"].as_str();
+    match &*fact.trust {
+        "external_untrusted" => false,
+        "agent_written" if copied.is_none() => origin == Some("user_said"),
+        _ => !matches!(origin, Some("inferred" | "tool_output")),
+    }
+}
+
 /// How a page of this name would be called.
 fn called(given: &str) -> Option<String> {
     let slug = gbrain_pages::slug(given);
@@ -210,6 +221,7 @@ impl Ask<'_> {
             );
         }
         let origin = self.p.content_origin.as_deref().unwrap_or("inferred");
+        let is_guess = self.p.content_origin.is_some() && origin != "user_said";
         let Some((_, origin)) = ORIGINS.iter().find(|o| o.0 == origin) else {
             return refuse(
                 "invalid_params",
@@ -333,8 +345,17 @@ impl Ask<'_> {
                     "If it's true after all, say it in other words. Capitals and punctuation make no difference, not even a minus sign. To attach a fact to somebody, don't forget it: call remember with entity, and with its id in replaces.",
                 );
             }
+            let mut gone = match &replaces { Some(id) => Some((id, self.fact(id)?)), None => None };
+            // A guess or the text of a tool doesn't end what somebody said, as in today's GBrain.
+            let beside = gone.take_if(|(_, (gone, _))| is_guess && gone.expired_at.is_empty() && (is_said(gone) || *origin == ORIGINS[1].1 && gone.trust != "external_untrusted")).map(|(id, _)| id);
+            // An id that was mixed up ends what is still true of somebody else.
+            let of_another = match &gone {
+                Some((id, (gone, _))) if trim(&gone.text) != claim => now.read_page(&self.who.caller, gone.about)?.filter(|p| p.slug != about.name).map(|p| (id.to_string(), p.slug, gone.text.clone())),
+                _ => None,
+            };
+            let is_over = |f: &Fact| time::instant(&f.valid_until).is_some_and(|end| end <= i64::try_from(self.who.now).unwrap_or(i64::MAX));
             let has_it = |f: &Fact| f.active && f.claim == new.claim && f.entity == new.entity && f.visibility == new.visibility;
-            if replaces.is_none() && page.is_some() && self.unsaid(&source, facts(&old))?.iter().any(has_it) {
+            if gone.is_none() && page.is_some() && self.unsaid(&source, facts(&old))?.iter().any(|f| has_it(f) && !is_over(f)) {
                 let id = self.id_of(&source, &said)?;
                 answer["id"] = id.into();
                 answer["status"] = "duplicate".into();
@@ -342,7 +363,6 @@ impl Ask<'_> {
                 answer["page_revision"] = revision(&self.seen(&source, &old)).into();
                 return Ok(Plan { source, files: Vec::new(), is_private, loose: None, answer });
             }
-            let gone = match &replaces { Some(id) => Some((id, self.fact(id)?)), None => None };
             // Said before, and now it's told what it corrects. A second row would be no fact of its own, and what ended would name it.
             let same = |f: &Fact| has_it(f) && f.source == new.source && f.valid_until == until && (from.is_empty() || f.valid_from == from);
             let said_before = match &gone {
@@ -354,7 +374,7 @@ impl Ask<'_> {
                 Some(f) => (old.clone(), f.row),
                 None => self.unsaid(&source, with_fact(&old, &new))?,
             };
-            let (mut files, mut loose) = (Vec::new(), None);
+            let (mut files, mut loose, mut older) = (Vec::new(), None, None);
             if let Some((id, (gone, was))) = gone {
                 if gone.source != source {
                     return refuse("invalid_params", format!("Fact {id} is in the source {}, and this one would go to {source}. Nothing was saved.", gone.source), format!("Pass source_id: {}.", gone.source));
@@ -365,6 +385,13 @@ impl Ask<'_> {
                     format!("Save it without replaces, then forget {id}."),
                 );
                 let is_loose = was.is_loose(&gone);
+                if let Some(page) = was.file.as_ref().filter(|_| !is_loose)
+                    && self.host.stays_here(&source, &page.path)?
+                    && let Some(there) = self.host.text_in_git(&source, &page.path)?
+                    && facts(&String::from_utf8_lossy(&there)).is_ok_and(|all| all.iter().any(|f| f.active && f.claim == trim(&gone.text)))
+                {
+                    older = Some(page.path.clone());
+                }
                 match was.file {
                     // Its page's file goes on as it is. A row there with the same words is a fact of its own.
                     _ if is_loose => {
@@ -383,9 +410,8 @@ impl Ask<'_> {
                     }
                     Some(was) if was.is_private() != is_apart && !self.is_whole_private(&source) => return one_is_private(),
                     Some(was) => {
-                        let is_named = !self.host.stays_here(&source, &path)? || self.host.stays_here(&source, &was.path)?;
-                        let on = if is_named { on } else { "another page" };
-                        let text = self.without(&source, &was.file, id, &gone, (None, from), &format!("superseded by a fact on {on}"))?;
+                        // Without its name: that page can be kept out of Git by the time this one goes there.
+                        let text = self.without(&source, &was.file, id, &gone, (None, from), "superseded by a fact on another page")?;
                         files.push(File { path: was.path, bytes: Some(Bytes(text.into_bytes())), base: was.newest.base, from: None });
                     }
                     None => {}
@@ -397,6 +423,15 @@ impl Ask<'_> {
             answer["status_text"] = format!("remembered in the source {source}, on {on}").into();
             answer["fact"] = said;
             let mut notices = Vec::new();
+            if let Some(path) = older {
+                notices.push(notice("still_current_in_git", &format!("{path} isn't saved to Git any more, and the older text that Git has of it still says that the replaced fact is current. Another brain on this repository goes on giving it. To end it there too, take the file out of Git: `git rm --cached -- '{path}'` in the source's folder, and commit that. The page stays here. A brain that has the page already keeps it: use `forget` there.")));
+            }
+            if let Some((id, slug, text)) = of_another {
+                notices.push(notice("replaced_fact_of_another", &format!("Fact {id}, \"{}\", has ended, and it was about {slug}, not what this one is about. If that was the wrong id, save it again: call remember with its words and entity: {slug}.", trim(&text))));
+            }
+            if let Some(id) = beside {
+                notices.push(notice("replaced_fact_stays", &format!("Fact {id} stays beside this one: the user may have said it, or it's trusted more. If the user says that this one replaces it, call remember again with the same words, content_origin: user_said and replaces: {id}.")));
+            }
             let given = self.p.entity.as_deref().map_or("", str::trim);
             if given.is_empty() {
                 answer["warnings"] = json!(["NO_ENTITY"]);

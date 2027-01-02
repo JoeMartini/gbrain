@@ -97,6 +97,7 @@ test/capacity-bounded-read-6803.test.ts
 test/capture-consent-admission.test.ts
 test/capture-dispatch-provenance-6524.test.ts
 test/carbon-en-us-sql-collation.test.ts
+test/chat-list-times-13604.test.ts
 test/checkout-rebind-gst4330.test.ts
 test/chronicle-backfill-max-usd.test.ts
 test/chronicle-pre-upgrade-renames.test.ts
@@ -129,6 +130,7 @@ test/concurrency-and-timezone-integrity.test.ts
 test/concurrent-facts-consistency.test.ts
 test/connected-agent-own-line-14179.test.ts
 test/connector-files-keep-notes.test.ts
+test/connector-leaves-somebodys-pages.test.ts
 test/connector-pages-keep-own-text.test.ts
 test/connector-pages-keep-timeline.test.ts
 test/connector-replacement-retire.test.ts
@@ -198,6 +200,7 @@ test/doctor-attest-read-shared-scope.test.ts
 test/doctor-content-sanity-audit-settled.test.ts
 test/doctor-database-encoding.test.ts
 test/doctor-duplicate-page-advice.test.ts
+test/doctor-embedding-waiting.test.ts
 test/doctor-facts-absorb-single-pass-12131.test.ts
 test/doctor-facts-no-worker-6991.test.ts
 test/doctor-frontmatter-holds.test.ts
@@ -241,6 +244,7 @@ test/embedding-bare-model-label-8533.test.ts
 test/embedding-completion-atomic.serial.test.ts
 test/embedding-disabled-no-provider-9715.test.ts
 test/embedding-disabled-rechecks-9715.test.ts
+test/embedding-release.serial.test.ts
 test/embeddings-paid-once-12110.serial.test.ts
 test/ended-fact-below-timeline-13338.test.ts
 test/enforced-member-commit-push.serial.test.ts
@@ -538,6 +542,7 @@ test/entity-dedupe-person-confirm.test.ts
 test/entity-duplicates-finder.test.ts
 test/entity-markdown-file-names-13278.test.ts
 test/eval-log-tables-parity.test.ts
+test/exclude-patterns-every-step-13603.test.ts
 test/export-restore-only-in-place.test.ts
 test/export-skipped-names-11919.test.ts
 test/extract-all-stamp-intersection.serial.test.ts
@@ -565,6 +570,7 @@ test/fact-page-inputs.test.ts
 test/fact-purge-lookup-timeout-6511.test.ts
 test/fact-reads-page-access.test.ts
 test/fact-repeat-confirmed.test.ts
+test/fact-stays-while-a-note-states-it.test.ts
 test/fact-words-indic-scripts-13236.test.ts
 test/facts-absorb-defer-contention-6991.test.ts
 test/facts-absorb-destination-doctor-6991.test.ts
@@ -607,15 +613,18 @@ test/fence-lossy-rewrite-refusal.test.ts
 test/fence-overlay-private-rows-14549.test.ts
 test/fence-repair-receipts.test.ts
 test/fenced-embed-reuse-6961.test.ts
+test/figure-back-at-an-earlier-value.test.ts
 test/file-bytes-stay-11623.test.ts
 test/file-drift-ghost-retire-and-delete-holds-11057.test.ts
 test/file-drift-normalisation-gst2568.test.ts
+test/file-drift-segmented-preview.test.ts
 test/file-drift-soft-delete-hold-release-gbra133.test.ts
 test/file-upload-follows-rename.test.ts
 test/file-upload-guard-gaps-13149.test.ts
 test/file-upload-rename-protection-12988.test.ts
 test/files-mirror-redirect-restore-12499.test.ts
 test/files-redirect-keeps-mdx-notes.test.ts
+test/files-sync-second-folder-14055.test.ts
 test/find-orphans-private-rule-13166.test.ts
 test/first-line-indentation-11933.test.ts
 test/first-session-suggestion.test.ts
@@ -646,6 +655,7 @@ test/get-versions-alias-10586.test.ts
 test/ghost-pages-git-canonical-7967.test.ts
 test/ghost-pages-move-evidence.test.ts
 test/ghost-pages-only-copy-gst3637.test.ts
+test/git-branch-lock-left-behind-14114.test.ts
 test/git-canonical-conversion-evidence-d4.test.ts
 test/git-canonical-conversion-g8a.test.ts
 test/git-canonical-conversion-live-writer.test.ts
@@ -666,6 +676,7 @@ test/git-door-remote-g7b.test.ts
 test/git-door-strict-gbra133.test.ts
 test/git-door-write-cost.test.ts
 test/git-durability-catch-up-worktree.test.ts
+test/git-effect-detached-head-13743.test.ts
 test/git-effect-turned-off-13794.test.ts
 test/git-gap-census.test.ts
 test/git-gap-direction-evidence-d4.test.ts
@@ -735,6 +746,7 @@ test/import-identity-connection-loss.test.ts
 test/import-inline-chunk-keep.test.ts
 test/import-keeps-file-bytes-13398.test.ts
 test/import-revision-concurrency.test.ts
+test/import-second-folder-14030.test.ts
 test/import-write-barrier.test.ts
 test/importer-trust-spoof-gst4056.test.ts
 test/ingest-capture-keeps-readers.test.ts
@@ -876,6 +888,7 @@ test/large-pages/upload-over-ceiling.test.ts
 test/large-pages/upload-provenance-7873.test.ts
 test/large-pages/upload-review.test.ts
 test/large-pages/v252-master-reader-compat.test.ts
+test/late-text-brain.test.ts
 test/learning-decide.test.ts
 test/learning-duplicates.test.ts
 test/learning-ledger.test.ts
@@ -968,6 +981,8 @@ test/mentions-managed.test.ts
 test/migrate-after-backup-restore.serial.test.ts
 test/migration-0-53-host-move-7900.test.ts
 test/migration-0-53-own-lease.test.ts
+test/migration-column-short-waits.test.ts
+test/migration-linked-origin-index.test.ts
 test/migration-managed-read-indexes.test.ts
 test/migration-persistence-foreground-committed-index.test.ts
 test/migration-persistence-request-id-index.test.ts
@@ -1229,7 +1244,9 @@ test/private-notes-stay-private.serial.test.ts
 test/private-page-facts-stay-out-of-git.test.ts
 test/private-page-second-copy.test.ts
 test/private-source-commits.test.ts
+test/profile-facts-stay-readable.test.ts
 test/projection-rebuild-progress-9192.test.ts
+test/promoted-person-keeps-facts.test.ts
 test/promoted-takes-kept.test.ts
 test/propose-cited-pages-12339.test.ts
 test/provenance-drift-7891.test.ts
@@ -1239,6 +1256,7 @@ test/publish-redact-unpushed-gst2988.test.ts
 test/published-works-gates.test.ts
 test/published-works-keep-text-13360.test.ts
 test/published-works-late-captions-13360.test.ts
+test/published-works-shared-links-13604.test.ts
 test/published-works-speakers-and-text-13206.test.ts
 test/purge-age-coordinated.test.ts
 test/purge-closed-source-cli.test.ts
@@ -1328,6 +1346,7 @@ test/refresh-own-commits-replan-8828.test.ts
 test/refresh-retry-hint-gst1582.test.ts
 test/refresh-write-barrier.test.ts
 test/refuse-lowering-10859.test.ts
+test/refused-calls-are-no-use.test.ts
 test/reindex-multimodal-id-order.test.ts
 test/relationship-closure-readers.test.ts
 test/relink-late-miss-keeps-link-14961.test.ts
@@ -1341,6 +1360,7 @@ test/remember-old-slug-13121.test.ts
 test/remember-pageless-entity-gst2446.test.ts
 test/remember-private-page-other-source.test.ts
 test/remember-refresh-syncing-diagnosis.test.ts
+test/remember-replay-target.test.ts
 test/remember-restated-private-2875.test.ts
 test/remember-saves-what-is-new.test.ts
 test/remember-segmented-entity-9213.test.ts
@@ -1419,6 +1439,7 @@ test/save-names-purged-rows.test.ts
 test/saved-is-not-called-unsaved.test.ts
 test/saved-key-goes-first.test.ts
 test/saved-rule-shared-check.test.ts
+test/saves-beside-refresh-import.test.ts
 test/saves-never-wait-for-facts-11880.test.ts
 test/schema-missing-tables.test.ts
 test/schema-replay-deadlock-6143.test.ts
@@ -1460,6 +1481,7 @@ test/serve-head-watcher-managed.serial.test.ts
 test/serve-http-access.test.ts
 test/serve-http-member-handover.test.ts
 test/serve-http-memory-proposals.test.ts
+test/serve-http-request-log-address.test.ts
 test/serve-sync-abort-pool-wedge-6165.serial.test.ts
 test/setup-company-access.test.ts
 test/setup-serves-several.test.ts
@@ -1638,8 +1660,10 @@ test/think-remote-model.test.ts
 test/think-save-managed.test.ts
 test/think-take-private-input.test.ts
 test/timeline-chunk-reuse.test.ts
+test/timeline-cut-by-file.test.ts
 test/timeline-date-parity.test.ts
 test/timeline-long-text-before-dash-13877.test.ts
+test/timeline-omission-other-headings.test.ts
 test/timeline-placement-drift.test.ts
 test/timeline-save-matches-get-timeline.test.ts
 test/transcript-redaction-key-names.test.ts

@@ -107,6 +107,126 @@ fn what_was_made_from_a_page_closes_and_opens_with_it() {
     all(&again, true);
 }
 
+/// The page is memos/discount-plan-v2, from the file `memos/Discount Plan (v2).md`. Shipped GBrain has the same list in `test/declared-lineage-visibility.test.ts`.
+#[test]
+fn a_link_is_the_page_it_names() {
+    let b = brain("made-from-links");
+    let origin = b.put("memos/discount-plan-v2", json!({}));
+    let save = |all: &[Value], folder: &str| -> Vec<u64> { all.iter().enumerate().map(|(n, v)| b.put(&format!("digests/{folder}-{n}"), from(v))).collect() };
+    let links = save(
+        &[
+            json!(["[[memos/discount-plan-v2]]"]),
+            json!("[[memos/discount-plan-v2]]"),
+            json!([["memos/discount-plan-v2"]]),
+            json!([[["memos/discount-plan-v2|The plan"]], "other"]),
+            json!(["[[memos/discount-plan-v2|The plan]]"]),
+            json!(["[[memos/discount-plan-v2\\|The plan]]"]),
+            json!(["[[memos/discount-plan-v2#Part two]]"]),
+            json!(["[[memos/Discount Plan (v2).md]]"]),
+            json!(["[[s:memos/discount-plan-v2]]"]),
+            json!(["[The plan](memos/discount-plan-v2.md)"]),
+            json!("[The plan](../memos/discount-plan-v2.md)"),
+            json!(["[The plan](/memos/discount-plan-v2)"]),
+            json!(["[The [old] plan](<../memos/Discount Plan (v2).md> 'plan')"]),
+            json!(["[The plan](../memos/Discount%20Plan%20(v2).md#part)"]),
+            json!(["other", "[The plan](../memos/discount-plan-v2.md \"plan\")"]),
+        ],
+        "links",
+    );
+    let others = save(
+        &[
+            json!(["[[elsewhere:memos/discount-plan-v2]]"]),
+            json!(["[The plan](https://example.com/memos/discount-plan-v2)"]),
+            json!(["see [[memos/discount-plan-v2]] and more"]),
+            json!(["[The plan](discount-plan-v2.md)", "[[other]]"]),
+            json!(["[[]]", "[[#part]]", "[x]()", 5, null, {"slug": "[[memos/discount-plan-v2]]"}]),
+        ],
+        "others",
+    );
+    let near = b.put("memos/near", from(&json!("[The plan](Discount%20Plan%20(v2).md)")));
+    let is = |open: bool| vec![open; links.len()];
+    let check = |b: &Brain, open: bool| {
+        assert_eq!(b.bob_reads(&links), is(open));
+        assert_eq!(b.bob_reads(&[near]), [open]);
+        assert!(b.bob_reads(&others).into_iter().all(|r| r));
+    };
+    check(&b, true);
+    b.mark("memos/discount-plan-v2");
+    check(&b, false);
+    b.open(origin);
+    check(&b, true);
+    b.mark("memos/discount-plan-v2");
+    b.save(&Change::PurgePage { page: origin });
+    check(&b, false);
+}
+
+/// Shipped GBrain has the same list in `test/declared-lineage-visibility.test.ts`. A page's file, its name, the folder of the summary and the link.
+#[test]
+fn a_link_is_its_page_however_it_is_written() {
+    let b = brain("made-from-written-links");
+    let all = [
+        ("riunioni/perche-no", "digests", json!(["[x](../riunioni/Perch%C3%A9%20no.md)"])),
+        ("会議/計画案", "digests", json!(["[x](../%E4%BC%9A%E8%AD%B0/%E8%A8%88%e7%94%bb%E3%83%BB%E6%A1%88.md)"])),
+        ("memos/doras-plan", "digests", json!(["[x](<../memos/Dora%E2%80%99s plan.md>)"])),
+        ("memos/100-sure", "digests", json!(["[x](../memos/100%%20sure%20%F0%9F%9A%80.md)"])),
+        ("memos/cafe9-00-a2", "digests", json!(["[x](../memos/caf%E9%20%00%20a%2.md)"])),
+        ("memos/part-2", "digests", json!(["[x](../memos/Part%20%232.md#part)"])),
+        ("meetings/call", "digests", json!(["[Other](../notes/other.md) [The call](../meetings/call.md)"])),
+        ("meetings/call-2", "digests", json!("[[notes/other]] [Other](<../notes/other.md> \"o\") [The call](<../meetings/call-2.md> 'c')")),
+        ("2026-11-03", "digests", json!([["2026-11-03T00:00:00.000Z"]])),
+        ("2026-11-04", "digests", json!("2026-11-04T00:00:00.000Z")),
+        ("2026", "digests", json!([[2026]])),
+        ("2027", "digests", json!(2027)),
+        ("2028", "digests", json!([2028])),
+        ("q3-2029", "digests", json!([["Q3", 2029]])),
+        ("2030-2031", "digests", json!([[2030, 2031]])),
+        ("2026-11-07-notes", "digests", json!([["2026-11-07T00:00:00.000Z", "Notes"]])),
+        ("meetings/perche-si/citta", "meetings", json!(["[x](Perch%C3%A9%20s%C3%AC/Citt%C3%A0.md)"])),
+        ("meetings/calls/monday", "meetings", json!(["[Monday](calls/monday.md)"])),
+        ("meetings/calls/tuesday", "digests", json!(["[Tuesday](meetings/calls/tuesday.md)"])),
+        ("memos/q3-plan", "digests", json!(["[[Memos/Q3\u{a0}plan]]"])),
+        ("memos/store-at-21-a", "digests", json!(["[[memos/Store at 21 ℃ ～［a］]]"])),
+    ];
+    let made: Vec<(u64, u64)> = (all.iter().enumerate()).map(|(n, (slug, folder, v))| (b.put(slug, json!({})), b.put(&format!("{folder}/written-{n}"), from(v)))).collect();
+    let other = b.put("digests/other", from(&json!(["[x](/calls/monday.md)", "[x](calls/monday.md)", 2029, "20261103T00:00:00.000Z"])));
+    let open = |b: &Brain| -> Vec<&str> { all.iter().zip(&made).filter(|(_, m)| b.bob_reads(&[m.1]) == [true]).map(|(a, _)| a.0).collect() };
+    assert_eq!(open(&b).len(), all.len());
+    for (slug, ..) in &all {
+        b.mark(slug);
+    }
+    assert_eq!(open(&b), [""; 0]);
+    for (page, _) in &made {
+        b.save(&Change::PurgePage { page: *page });
+    }
+    assert_eq!(open(&b), [""; 0]);
+    assert_eq!(b.bob_reads(&[other]), [true]);
+}
+
+/// An earlier version kept no note of an origin that is written as a link. The first start with this one makes them.
+#[test]
+fn a_brain_from_an_earlier_version_knows_its_links_too() {
+    const COUNTERS: redb::TableDefinition<&str, u64> = redb::TableDefinition::new("counters");
+    const LOOKUP: redb::TableDefinition<&[u8], u64> = redb::TableDefinition::new("lookup");
+    const NAMED_ORIGIN: u8 = 18;
+    let b = brain("links-of-an-earlier-version");
+    b.put("memos/plan", json!({}));
+    let made = [b.put("digest-1", from(&json!(["[[memos/plan|The plan]]"]))), b.put("digest-2", from(&json!(["memos/plan"])))];
+    let Brain { e, dir } = b;
+    drop(e);
+    let db = redb::Database::open(dir.at("brain").join("records.redb")).unwrap();
+    let tx = db.begin_write().unwrap();
+    let mut went = 0;
+    (tx.open_table(LOOKUP).unwrap()).retain(|key, _| { let stays = key[0] != NAMED_ORIGIN; went += usize::from(!stays); stays }).unwrap();
+    assert_eq!(went, 3);
+    tx.open_table(COUNTERS).unwrap().insert("format", 13).unwrap();
+    tx.commit().unwrap();
+    drop(db);
+    let b = Brain { e: open(&dir.at("brain")), dir };
+    assert_eq!(b.bob_reads(&made), [true, true]);
+    b.mark("memos/plan");
+    assert_eq!(b.bob_reads(&made), [false, false]);
+}
+
 #[test]
 fn a_page_saved_without_a_mark_is_closed_by_its_origin() {
     let b = brain("saved-unmarked");

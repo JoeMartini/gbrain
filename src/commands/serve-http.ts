@@ -33,6 +33,7 @@ import { SavedAdminSessions, type AdminSessions } from './serve-http-admin-sessi
 import { mountOAuth, mountOAuthConsent, mountOwnerLoginLinks } from './serve-http-oauth.ts';
 import { buildRelayAdminContext, closeRelayResources, createRequireAdmin, guardOAuthVerifierFromAdminToken, mountAdminApi, mountAdminLogin, mountRelayAdmin, type RelayStore } from './serve-http-admin-api.ts';
 import { mountSpa } from './serve-http-spa.ts';
+import { notingKeys } from '../mcp/request-log.ts';
 import { mountMcp, type ScopedGrantStore, type RelayAuditSink } from './serve-http-mcp.ts';
 import { createWebhookLimiters, mountWebhooks } from './serve-http-webhooks.ts';
 import type { BrainEngine } from '../core/engine.ts';
@@ -50,6 +51,7 @@ import { type GBrainConfig } from '../core/config.ts';
 import { loadServeConfigs } from '../mcp/serve-config.ts';
 import { buildError } from '../core/errors.ts';
 import * as db from '../core/db.ts';
+import { asCaller, requestCaller, resolveTrustProxy } from '../core/request-caller.ts';
 import { sqlQueryForEngine, type SqlQuery } from '../core/sql-query.ts';
 import { isUndefinedColumnError } from '../core/utils.ts';
 import { registerCleanup } from '../core/process-cleanup.ts';
@@ -313,35 +315,7 @@ export function resolveOAuthTokenRateLimit(env: NodeJS.ProcessEnv = process.env)
   };
 }
 
-/**
- * Resolve `GBRAIN_HTTP_TRUST_PROXY` into a value Express's `app.set('trust
- * proxy', ...)` accepts. Pure function so the test surface is one place,
- * not the whole Express stack.
- *
- * Mapping:
- *   - unset / empty → 'loopback' (pre-v0.41.3 default; trusts only
- *     127.0.0.1, ::1, ::ffff:127.0.0.1, fc00::/7)
- *   - '0' / 'false' → false (trust nothing; req.ip is socket peer regardless
- *     of X-Forwarded-For)
- *   - '1' / 'true' → 1 (trust exactly one hop; safe for Fly.io / Render /
- *     single-layer reverse proxy; matches the legacy transport's '==1' check)
- *   - other numeric → parseInt (trust N hops)
- *   - any other string → pass through verbatim (Express accepts named modes
- *     like 'uniquelocal', 'linklocal', and CIDR/IP lists)
- *
- * SECURITY: only set GBRAIN_HTTP_TRUST_PROXY when BOTH (a) gbrain is
- * reachable only via a trusted reverse proxy, AND (b) the proxy strips
- * client-supplied X-Forwarded-For headers before re-emitting its own.
- * Otherwise clients can spoof their IP and defeat the pre-auth IP rate
- * limit. See SECURITY.md "Reverse-proxy trust" for the full contract.
- */
-export function resolveTrustProxy(env: string | undefined): string | number | boolean {
-  if (env === undefined || env === '') return 'loopback';
-  if (env === '0' || env === 'false') return false;
-  if (env === '1' || env === 'true') return 1;
-  if (/^\d+$/.test(env)) return parseInt(env, 10);
-  return env;
-}
+export { resolveTrustProxy };
 
 interface ServeHttpOptions {
   port: number;
@@ -751,14 +725,9 @@ export async function buildServeHttpApp(app: express.Express, engine: BrainEngin
     }
   }
 
-  // v0.41.3 (T8): configurable trust-proxy via GBRAIN_HTTP_TRUST_PROXY env.
-  // Default 'loopback' (trust Caddy/Tailscale on the same host) preserves
-  // pre-v0.41.3 behavior. Operators behind Fly.io / Render / Vercel / nginx
-  // set GBRAIN_HTTP_TRUST_PROXY=1 (one hop) so X-Forwarded-For lands as the
-  // real client IP for rate-limiting and req.secure detection. The legacy
-  // transport already reads this env var (src/mcp/http-transport.ts:111)
-  // for the same purpose; T8 makes the Express path agree.
+  // Whose word about the caller's address counts: for the rate limits, req.secure and the address in the request log.
   app.set('trust proxy', resolveTrustProxy(process.env.GBRAIN_HTTP_TRUST_PROXY));
+  app.use((req, _res, next) => asCaller(requestCaller(req.ip, req.get('user-agent')), next));
 
   // ---------------------------------------------------------------------------
   // Cookie parsing — required for /admin auth (express 5 has no built-in)
@@ -794,7 +763,7 @@ export async function buildServeHttpApp(app: express.Express, engine: BrainEngin
   // The SDK validates expiry/scopes but leaves audience enforcement to us.
   // Legacy grants without a resource retain their existing compatibility; an
   // origin-bound token minted before #5222 passes the same canonicalizer.
-  const resourceVerifier = guardOAuthVerifierFromAdminToken({
+  const resourceVerifier = guardOAuthVerifierFromAdminToken(notingKeys(engine, {
     async verifyAccessToken(token: string) {
       const auth = await oauthProvider.verifyAccessToken(token);
       if (auth.resource) {
@@ -806,7 +775,7 @@ export async function buildServeHttpApp(app: express.Express, engine: BrainEngin
       }
       return auth;
     },
-  }, relayAdmin.relayAdminTokenHash);
+  }), relayAdmin.relayAdminTokenHash);
 
   // F9: cookie `secure` flag honors both the request's TLS state (req.secure
   // is set when express trust-proxy lands an X-Forwarded-Proto: https) AND
@@ -891,6 +860,8 @@ ${bootstrapFromEnv
     : `║  Admin Token (paste into /admin login):              ║\n║  ${bootstrapToken.substring(0, 50)}  ║\n║  ${bootstrapToken.substring(50).padEnd(50)}  ║\n╚══════════════════════════════════════════════════════╝`}
 `);
 
+    void import('./serve-http-key-files.ts').then(({ sayWhenLocked }) => sayWhenLocked(line => console.error(line)));
+
     // #4474: bind the resolve-IPC unix socket under --http too. This is the
     // exact posture `gbrain bootstrap harness` targets — without the listener
     // every wired lifecycle hook (SessionStart / UserPromptSubmit / PreCompact)
@@ -930,6 +901,7 @@ ${bootstrapFromEnv
     // #6858 ask 6: on-commit sync of this host's managed checkouts while `sync.on_commit` is on (serve-head-watcher.ts).
     const { startServeHeadWatcher } = await import('../core/serve-head-watcher.ts');
     const headWatcher = startServeHeadWatcher(engine, { log: (line) => console.error(line), resident: 'serve-http' });
+    const onePassword = (await import('../core/creds/onepassword-schedule.ts')).startOnePasswordSchedule({ log: (line) => console.error(line) });
     const stopDelegatedSync = (timeoutMs?: number) => {
       ipcBinding.close();
       return Promise.all([
@@ -938,7 +910,7 @@ ${bootstrapFromEnv
       ]);
     };
     const deregisterEngineCleanup = registerCleanup('pglite-engine-disconnect', async () => {
-      await headWatcher.stop(); movementWatch.stop(); await factsDrain?.stop(); await stopDelegatedSync(1_000);
+      onePassword.stop(); await headWatcher.stop(); movementWatch.stop(); await factsDrain?.stop(); await stopDelegatedSync(1_000);
       await (await import('../core/facts/queue.ts')).stopFactsQueueForExit();
       await closeRelayResources(options.relayStore, options.relayAudit); await engine.disconnect();
     });
@@ -946,7 +918,7 @@ ${bootstrapFromEnv
       await waitForHttpServerLifecycle(httpServer);
     } finally {
       ipcBinding.close();
-      await headWatcher.stop(); movementWatch.stop(); await factsDrain?.stop(); await stopDelegatedSync();
+      onePassword.stop(); await headWatcher.stop(); movementWatch.stop(); await factsDrain?.stop(); await stopDelegatedSync();
       await closeRelayResources(options.relayStore, options.relayAudit);
       deregisterIpcCleanup();
       deregisterEngineCleanup();

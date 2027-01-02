@@ -95,6 +95,7 @@ import * as doctorSourcesImpl from './engine-sql/doctor-sources.ts';
 import { registerManagedFilesystemEngine } from './persistence/filesystem-guard.ts';
 import { capabilitiesForEngineKind, type EngineCapabilities } from './engine-capabilities.ts';
 import { writerStamp } from './persistence/writer-versions.ts';
+import { FOLDER_OF_DOCUMENT } from './types.ts';
 import { assertReservedConfigWrite, BULK_CONFIG_EXCLUDED_WHERE, noteRequestConfigWrite, requestConfigRows, requestConfigValue } from './config-snapshot.ts';
 import { replaceDerivedLinks, replaceDerivedLinksBatch, type DerivedLinkBatchItem, type DerivedLinkOrigin, type DerivedLinkReplacementOptions } from './derived-links.ts';
 import { trackPgliteDatabase, PgliteClosingError, notifyPgliteOpened, snapshotPglitePreOpenLocks, pgliteReconnectState, runPgliteReconnectRetainingLock, markPgliteClosing, registerPgliteClosingMarker, getPgliteClosingWaitCapMs, withPgliteClosingWaitCap } from './pglite-lifecycle.ts';
@@ -260,6 +261,7 @@ import type { PageCountQuery, PageCounts, TypeGrouper } from './page-counts.ts';
 import * as healthImpl from './engine-sql/health.ts';
 import { resolveEntityTypes } from './schema-pack/entity-types.ts';
 import * as pagesImpl from './engine-sql/pages.ts';
+import { handOverRestatedFacts } from './engine-sql/restated-facts.ts';
 import * as entityKeysImpl from './engine-sql/entity-keys.ts';
 import type { EntityKeyRow, EntityKeyRowsOpts } from './engine-sql/entity-keys.ts';
 import * as identityDecisionsImpl from './engine-sql/identity-decisions.ts';
@@ -1442,7 +1444,11 @@ export class PGLiteEngine implements BrainEngine {
     return pagesImpl.resolveSlugsByPaths(unscopedExecutor(this.engineSql, 'pages: unscoped on master (EO4 inventory)'), paths, opts);
   }
   async softDeletePage(slug: string, opts?: { sourceId?: string }): Promise<{ slug: string } | null> {
-    return pagesImpl.softDeletePage(this.engineSql, slug, opts);
+    return this.transaction(async tx => {
+      const sql = (tx as PGLiteEngine).engineSql, deleted = await pagesImpl.softDeletePage(sql, slug, opts);
+      if (deleted) await handOverRestatedFacts(sql.executeRaw.bind(sql), { sourceId: opts?.sourceId, leaving: [deleted.slug] });
+      return deleted;
+    });
   }
   /**
    * #4587 — batch soft-delete primitive. See BrainEngine.softDeletePages
@@ -1454,10 +1460,20 @@ export class PGLiteEngine implements BrainEngine {
    * (deletePages already proves this).
    */
   async softDeletePages(slugs: string[], opts: { sourceId: string }): Promise<string[]> {
-    return pagesImpl.softDeletePages(this.engineSql, slugs, opts);
+    if (!slugs.length) return [];
+    return this.transaction(async tx => {
+      const sql = (tx as PGLiteEngine).engineSql, deleted = await pagesImpl.softDeletePages(sql, slugs, opts);
+      if (deleted.length) await handOverRestatedFacts(sql.executeRaw.bind(sql), { sourceId: opts.sourceId, leaving: deleted });
+      return deleted;
+    });
   }
   async restorePage(slug: string, opts?: { sourceId?: string }): Promise<boolean> {
-    return this.transaction(async tx => { await assertRevivalUnclaimed(tx, slug, opts?.sourceId); return pagesImpl.restorePage((tx as PGLiteEngine).engineSql, slug, opts); });
+    return this.transaction(async tx => {
+      await assertRevivalUnclaimed(tx, slug, opts?.sourceId);
+      const sql = (tx as PGLiteEngine).engineSql, restored = await pagesImpl.restorePage(sql, slug, opts);
+      if (restored) await handOverRestatedFacts(sql.executeRaw.bind(sql), { sourceId: opts?.sourceId, arrived: slug });
+      return restored;
+    });
   }
   async purgeDeletedPages(
     olderThanHours: number,
@@ -3100,8 +3116,8 @@ export class PGLiteEngine implements BrainEngine {
     // id DESC breaks ties: PGLite's clock ticks in milliseconds, so rows written in one millisecond share created_at.
     const { rows } = await this.db.query(
       scoped
-        ? `SELECT id, source_id, source_type, source_ref, pages_updated, summary, created_at FROM ingest_log WHERE source_id = ANY($2::text[]) ORDER BY created_at DESC, id DESC LIMIT $1`
-        : `SELECT id, source_id, source_type, source_ref, pages_updated, summary, created_at FROM ingest_log ORDER BY created_at DESC, id DESC LIMIT $1`,
+        ? `SELECT id, source_id, source_type, source_ref, pages_updated, summary, created_at FROM ingest_log WHERE source_type <> '${FOLDER_OF_DOCUMENT}' AND source_id = ANY($2::text[]) ORDER BY created_at DESC, id DESC LIMIT $1`
+        : `SELECT id, source_id, source_type, source_ref, pages_updated, summary, created_at FROM ingest_log WHERE source_type <> '${FOLDER_OF_DOCUMENT}' ORDER BY created_at DESC, id DESC LIMIT $1`,
       scoped ? [limit, opts?.sourceIds] : [limit]
     );
     // Belt-and-suspenders source_id fallback for any pre-v50 row that

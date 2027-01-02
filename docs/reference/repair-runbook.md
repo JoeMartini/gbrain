@@ -227,7 +227,7 @@ work behind exits 0, so scripts should also check `results[].complete`.
 | `segmented-mirror` | none (doctor does not read segmented files; run the preview once if the brain ran a version before v0.60.299.0) | Explicit-only, preview-bound, destructive consent. Rewrites the canonical file of a page stored in segments that an older binary's withdrawal mirror passed by (`page_body_segmented`), so the file still holds a row `forget`, `forget_fact` or `purge_fact` removed from the database. The file becomes the page's canonical render (`gbrain export`'s bytes), written by the withdrawal mirror and committed by its Git effect. See [segmented mirror](#segmented-mirror). | `file_database_drift`: the file also differs from the database for another reason; it is listed held and never rewritten. `not_owner_host`: the preview ran off the source's owner host and read none of its files. |
 | `segmented-tiling` | `segmented_tiling` | Explicit-only, preview-bound, trusted local CLI on the owner host. Republishes, from the file Git holds at HEAD, each live page stored in segments whose live generation's rows do not cover its body (every read of it refuses `page_body_rows_unreadable` and a managed sync holds its file). `--source <id>` (`--slug <slug>` narrows), then `--apply --expect <hash>`. See [segmented tiling](#segmented-tiling). | Pages with no file, a file HEAD does not hold or one over `pages.max_bytes`, a file another sync hold withholds or one the next sync's import screen would hold (listed `held`); pages that changed after the preview (`changed_since_preview`). A source with no Git checkout, a repo-less brain included, refuses (`not_a_git_repo`) once it holds a damaged page; with none the preview lists nothing. |
 | `secret-spans` | none (the operator names the pages) | Explicit-only, preview-bound, trusted local CLI. Replaces the credentials the secret scanner finds in the database copies of the named pages with `<REDACTED:rule>` markers and changes nothing else: title, frontmatter values (never keys), the body (inline or segmented), timeline, fact, take and link rows, raw data; chunks holding a value are rebuilt. Database only: no file write, no Git commit, and a sync hold stays. `--source <id> --slug <slug>... [--rules <list>]`, then `--apply --expect <hash>`. See [secret spans](#secret-spans). | `clean` (no match), `refused` (`page_not_found`, `page_kind_unsupported`, `page_too_large`, `proof_failed`, `fact_value_unsupported`, `timeline_rows_collide`); pages that moved after the preview (`preview_changed`, `changed_since_preview`). |
-| `long-numbers` | none (run the preview once if the brain ran a version before v0.60.896.0) | Explicit-only, preview-bound, trusted local CLI. Puts back the last digits of long numbers in frontmatter (post, tweet and chat IDs) that older versions rounded, only where the page's file, an older version of the page, or its name, address or text still holds the whole number. `[--source <id>] [--class other-page\|restore]`, then `--apply --expect <hash>`. See [long numbers](#long-numbers). | `nothing_found`, `places_disagree`, `too_short`, `right_as_its_name`, `other_page`: listed, never changed. `uncommitted_edits`, `file_says_otherwise`, `file_unreadable`, `files_elsewhere`, `files_read_only`: the file needs a person or another host first. `changed_since_preview`: preview again. |
+| `long-numbers` | none (run the preview once if the brain ran a version before v0.60.896.0) | Explicit-only, preview-bound, trusted local CLI. Puts back the last digits of long numbers in frontmatter (post, tweet and chat IDs) that older versions rounded, only where the page's file, an older version of the page, or its name, address or text still holds the whole number. `[--source <id>] [--class other-page\|restore]`, then `--apply --expect <hash>`. See [long numbers](#long-numbers). | `nothing_found`, `places_disagree`, `several_fit`, `too_short`, `right_as_its_name`, `other_page`: listed, never changed. `uncommitted_edits`, `file_says_otherwise`, `file_unreadable`, `files_elsewhere`, `files_read_only`: the file needs a person or another host first. `changed_since_preview`: preview again. |
 
 Timeline rows that an earlier version of a page produced and its current text
 no longer has are removals, not history, so `timeline` neither counts nor
@@ -2483,11 +2483,14 @@ whose claim is on the page again, a withdrawn, purged, superseded or removed
 one, and a row reworded in place. Reworded rows are counted (`reworded`).
 
 By default only facts that ended because the page's own table stood in a code
-block come back, also when the page has changed since: nobody removed those.
-The preview lists every other lost row as `ambiguous`, with the day it ended and
-the row that has the same words struck out: a row that a save left out of a
-table it kept, or a table that may have been a quoted example. GBrain can't tell
-whether somebody meant that. Show the names to the user;
+block come back, and only while that block still has them as they were: nobody
+removed or changed those. Other edits of the page don't matter. The preview
+lists every other lost row as `ambiguous`, with the day it ended and the row
+that has the same words struck out: a fact the page has since corrected, struck
+out, ended or left out (also in a new table outside the block, when that one has
+another of the lost facts again), a row that a save left out of a table it kept, or a
+table that may have been a quoted example. GBrain can't tell whether somebody
+meant that. Show the names to the user;
 `--include-ambiguous --since 30d --key page:<slug>` brings back the lost rows of
 one page. A restored row gets no more trust than it had; a take, whose earlier
 trust is in no record, comes back at the lowest tier.
@@ -3677,7 +3680,7 @@ candidate one class:
 | `already_written` | A later request with the same intent committed, or an earlier apply replayed it. | Kept. |
 | `duplicate` | A later request with the same intent exists; that one is the candidate. | Kept. |
 | `superseded` | A later write or delete of the page committed or is pending; for `put_page`, also a later failed `put_page` (newer content) or a page changed since the caller read it. | Kept; re-issue by hand if still wanted. |
-| `unpinned_target` | A `remember` saved unattributed; replaying would infer its subject again and could pick another page. | Kept. Re-issue it with an explicit `entity` if it is still wanted. |
+| `unpinned_target` | A `remember` saved unattributed; replaying would infer its subject again and could pick another page. Or a fact kept on a member's own page, which only that member's own call saves. | Kept. Re-issue it with an explicit `entity`, or have the member save it again, if it is still wanted. |
 | `file_database_drift` | Its last replay hit `source_changed` and the file still differs from the database. | Kept until the file matches again (a reconcile that writes only the file counts) or the page changes; reconcile it first. |
 | `producer_owned` | gbrain produced it (sync or file import, reconcile, relink, maintenance page, job), or it is a caller's `forget`, which is not replayed. | Kept. The preview prints the command that produces it again from current content (sync: `gbrain sync --source <id> --no-pull`). A refused `forget` says `resubmit:`: nothing produces it again, so read the fact and submit the forget again with a new request_id if it is still wanted. A refused fact extraction (`extract_facts`, including one refused `revision_conflict` because another write moved, replaced or deleted its entity page) keeps its extracted facts: when its page write's facts-absorb job is dead and can recover them, the row says `recover: gbrain facts retry-dead --reset 'facts-absorb:write:<id>'` (the retried job re-admits the retained facts at the page's current revision without a model call); while that job still runs it says `pending:`; otherwise (the extraction has no page write or its job completed or is gone, the entity page was replaced, the page was written again since or the job would skip its page write for another reason, the follow-up batches were refused as well, or the extraction also holds refusals of another kind, such as a sibling refused for a held file) it says `re-extract:` with the `extract_facts` call to make (one model call), or `not recoverable:` when the entity page of a page write's extraction was deleted. A fact request a later request of the same extraction committed is not listed. |
 
@@ -5531,13 +5534,16 @@ stored one and every place that holds such a number names the same one. The
 places are the same field of the page's file, the same field in an older commit
 of that file or an older kept version of the page, and the page's own name,
 address and text. Another field that is itself an ID doesn't count, and a place
-in a list counts only if the older list was the same. Everything else stays as it is and is listed:
+in a list counts only if the older list was the same. Two IDs can round to the
+same number, so when more than one fits, the number stays as it is. Everything
+else stays as it is too and is listed:
 
 | Outcome | What it means |
 |---|---|
 | `put_back` | The whole number was found; `--apply` writes it. |
 | `other_page` | Only another page of the same source holds a matching number. Look at those with `--class other-page`, which has its own preview and hash. |
-| `places_disagree` | Two places name two different numbers. |
+| `places_disagree` | Two places name two different numbers, or an older list with other items had a number that fits as well and the page's file doesn't say which one stayed. |
+| `several_fit` | The same rounded number stands more than once in a list, and a name, address, text or another page holds a whole one. It doesn't say which of them it means. Or an older list with other items held several numbers that fit. |
 | `right_as_its_name` | The page's name has the same digits, so the stored number is probably right. |
 | `too_short` | The page's file has the rounded number too, and the number is so short that a neighbor of it, such as the one before in a series, would look the same. |
 | `nothing_found` | No place holds the whole number. The service it came from, or an original export, may. |
@@ -5567,6 +5573,9 @@ This takes everything in it back, except numbers that changed since:
 gbrain repair long-numbers --class restore                         # preview
 gbrain repair long-numbers --class restore --apply --expect <hash>
 ```
+
+What a run wrote is also in the older versions of the page from then on. A later
+preview doesn't count it there as a place that holds the number.
 
 
 ### Explicit-only repair kinds

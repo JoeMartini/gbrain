@@ -121,7 +121,21 @@ export interface CredentialMetaFields {
   last_used_at?: string;
   /** Present only on keys and logins saved by `gbrain services login`. */
   service_login?: ServiceLogin;
+  /** The 1Password item whose key this is (creds/onepassword.ts). The sync changes and removes no entry without it, and a key that is set here loses it. */
+  onepassword?: { vault_id: string; item_id: string };
+  /** `onepassword-sync:default` only: the connected vault, and what the sync last saw of each marked item. */
+  onepassword_vault?: OnePasswordConnection;
+  /** A copy whose item was deleted or lost its tag: not in use, and kept for a while so that it can be restored. */
+  onepassword_removed?: { id: string; removed_at: string; because: OnePasswordGone };
 }
+/** `replaced`: the owner chose the key in 1Password over this one. */
+export type OnePasswordGone = 'item_gone' | 'tag_gone' | 'tag_changed' | 'replaced';
+
+export interface OnePasswordConnection { vault_id: string; vault_name: string; /** The file the host keeps the token in. Then none is saved here. */ token_file?: string; /** When the first sync went through. Before it, nothing runs by itself. */ started_at?: string; items: Record<string, OnePasswordSeen>; /** The keys the owner picked to go to 1Password too, each with its item once there is one. */ sends?: Record<string, OnePasswordSent>; /** `sending` of keys that the owner stopped sending before 1Password had answered. */ unconfirmed?: Record<string, string> }
+/** `own`: the key that is here now was set in GBrain and didn't come from 1Password, so it is the owner's own again once it is no longer sent. `gone`: the owner said that the vault is empty, so this item is no sign that an empty list is wrong. `sending`: the SHA-256 of a key on its way, until 1Password has answered. */
+export interface OnePasswordSent { item_id: string | null; own?: true; gone?: true; sending?: string }
+/** `changed`: 1Password's time of the version that was read. `id`: the copy it gave. `skip`: why it gave none. `again`: read it again next time, although it didn't change. */
+export interface OnePasswordSeen { changed: string; read_at: string; id?: string; skip?: string; again?: true }
 
 export interface CredentialEntry {
   /** Stable id: '<provider>:<account>', e.g. 'google:a@example.com'. */
@@ -813,6 +827,11 @@ export class FileVaultBackend implements GrantVault {
     return (await this.read()).credentials[id] ?? null;
   }
 
+  /** Every entry with its secret, as saved now. */
+  async all(): Promise<Record<string, CredentialEntry>> {
+    return (await this.read()).credentials;
+  }
+
   async put(entry: CredentialEntry): Promise<void> {
     assertSecretFileUncommitted(this.path);
     await this.locked(async (assertHeld) => {
@@ -847,6 +866,29 @@ export class FileVaultBackend implements GrantVault {
       setEntry(shape, id, null);
       await this.write(shape, assertHeld);
       return true;
+    });
+  }
+
+  /**
+   * Changes several entries in one save, or none when `change` throws or changes nothing. It gets the entries as they are
+   * saved now. Every changed or removed one counts as a new generation, as with a single change.
+   */
+  async changeEntries<T>(change: (entries: Readonly<Record<string, CredentialEntry>>) => { set?: CredentialEntry[]; remove?: string[]; result: T }): Promise<T> {
+    assertSecretFileUncommitted(this.path);
+    return this.locked(async (assertHeld) => {
+      const shape = await this.read();
+      const { set = [], remove = [], result } = change(structuredClone(shape.credentials));
+      if (set.length + remove.length === 0) return result;
+      const last = (id: string) => Math.max(grantGeneration(shape.credentials[id] ?? null) ?? 0, shape.grant_generations?.[id] ?? 0);
+      const generations = { ...(shape.grant_generations ?? {}) };
+      for (const id of remove) { generations[id] = last(id); delete shape.credentials[id]; }
+      for (const entry of set) {
+        generations[entry.id] = last(entry.id) + 1;
+        shape.credentials[entry.id] = { ...entry, meta: { ...entry.meta, grant_generation: generations[entry.id]! } };
+      }
+      shape.grant_generations = generations;
+      await this.write(shape, assertHeld);
+      return result;
     });
   }
 

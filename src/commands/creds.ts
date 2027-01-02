@@ -14,6 +14,7 @@
  *   gbrain creds remove <id> [--json]
  *   gbrain creds export --out <file> [--ids a,b] [--passphrase-env VAR]
  *   gbrain creds import <file> [--passphrase-env VAR] [--json]
+ *   gbrain creds 1password connect|preview|sync|status|test|restore|disconnect   (creds-onepassword.ts)
  *
  * Export custody rules (approved D3-A): per-credential confirmation lives in
  * the calling flow; a byo Google entry whose consent screen is not known to
@@ -33,6 +34,7 @@ import { join } from 'node:path';
 import { gbrainPath, loadConfig, toEngineConfig } from '../core/config.ts';
 import { setCliExitVerdict } from '../core/cli-force-exit.ts';
 import { CredentialError, isCredentialError } from '../core/creds/errors.ts';
+import { compareNext, CONNECTION_ID as ONEPASSWORD_CONNECTION_ID, ONEPASSWORD_PROVIDER } from '../core/creds/onepassword.ts';
 import { exportBundle, importBundle, type EncryptedBundle } from '../core/creds/export.ts';
 import {
   ENV_VAR_NAME_RE,
@@ -57,10 +59,12 @@ import {
   type CredentialVault,
   type ProviderClientRecord,
   type GitHubSourceYes,
+  type OnePasswordSent,
 } from '../core/creds/vault.ts';
 import { exitCodeForCode } from '../core/error-catalogue.ts';
 import { shellQuote } from '../core/shell-quote.ts';
 import { readStdinPayload, type StdinPayload } from '../core/stdin-read.ts';
+import { runOnePassword, type OnePasswordCliRuntime } from './creds-onepassword.ts';
 import { readLineSafe } from './init.ts';
 
 export interface CredsRuntimeDeps {
@@ -70,6 +74,8 @@ export interface CredsRuntimeDeps {
   readStdin?: (example: string) => Promise<StdinPayload>;
   now?: () => Date;
   logDir?: string;
+  /** Replaces 1Password and the key checks in tests. */
+  onepassword?: OnePasswordCliRuntime['onepassword'];
   stdout?: (chunk: string) => void;
   stderr?: (chunk: string) => void;
 }
@@ -81,6 +87,7 @@ interface ResolvedCredsRuntime {
   readStdin: (example: string) => Promise<StdinPayload>;
   now: () => Date;
   logDir: string;
+  onepassword?: OnePasswordCliRuntime['onepassword'];
   stdout: (chunk: string) => void;
   stderr: (chunk: string) => void;
 }
@@ -95,6 +102,7 @@ function resolveRuntime(deps?: CredsRuntimeDeps): ResolvedCredsRuntime {
       ((example) => readStdinPayload(example, { credential: true, maxBytes: 64 * 1024 })),
     now: deps?.now ?? (() => new Date()),
     logDir: deps?.logDir ?? gbrainPath('creds', 'logs'),
+    onepassword: deps?.onepassword,
     stdout: deps?.stdout ?? ((chunk) => { process.stdout.write(chunk); }),
     stderr: deps?.stderr ?? ((chunk) => { process.stderr.write(chunk); }),
   };
@@ -127,7 +135,7 @@ function writeRedactedTraceFile(
 
 function emitCredsError(
   err: CredentialError,
-  opts: { json: boolean; tracePath?: string; secrets: readonly string[]; rt: ResolvedCredsRuntime },
+  opts: { json: boolean; tracePath?: string; secrets: readonly string[]; rt: ResolvedCredsRuntime; extra?: Record<string, unknown> },
 ): number {
   const code = exitCodeForCode(err.code);
   const rawJson = err.toJSON();
@@ -145,6 +153,7 @@ function emitCredsError(
       code: safeErr.code,
       error: safeErr,
       ...(opts.tracePath ? { trace_path: opts.tracePath } : {}),
+      ...opts.extra,
     };
     opts.rt.stdout(JSON.stringify(payload, null, 2) + '\n');
   } else {
@@ -159,10 +168,10 @@ function emitCredsError(
 
 function handleUnexpectedCredsError(
   err: unknown,
-  opts: { command: string; json: boolean; secrets: readonly string[]; rt: ResolvedCredsRuntime },
+  opts: { command: string; json: boolean; secrets: readonly string[]; rt: ResolvedCredsRuntime; extra?: Record<string, unknown> },
 ): number {
   if (isCredentialError(err)) {
-    return emitCredsError(err, { json: opts.json, secrets: opts.secrets, rt: opts.rt });
+    return emitCredsError(err, { json: opts.json, secrets: opts.secrets, rt: opts.rt, extra: opts.extra });
   }
   const tracePath = writeRedactedTraceFile(opts.rt.logDir, err, opts.command, opts.rt.now(), opts.secrets);
   const rawMsg = err instanceof Error ? err.message : String(err);
@@ -808,6 +817,9 @@ async function runEncryption(sub: 'encrypt' | 'decrypt', args: string[], rt: Res
   }
 }
 
+/** The keys the owner picked to go to 1Password too. */
+const onePasswordSends = async (vault: CredentialVault): Promise<Record<string, OnePasswordSent>> => (await vault.get(ONEPASSWORD_CONNECTION_ID))?.meta.onepassword_vault?.sends ?? {};
+
 async function runRemove(args: string[]): Promise<void> {
   const json = args.includes('--json');
   const id = args.find((a) => !a.startsWith('--'));
@@ -816,11 +828,13 @@ async function runRemove(args: string[]): Promise<void> {
     process.exit(2);
   }
   const vault = openVault();
+  const synced = (await vault.get(id))?.meta.onepassword !== undefined && !id.startsWith(`${ONEPASSWORD_PROVIDER}:`);
+  const picked = (await onePasswordSends(vault))[id], sent = picked?.item_id ?? picked?.sending;
   const deleted = await vault.delete(id);
   if (json) {
     process.stdout.write(JSON.stringify({ ok: deleted, status: deleted ? 'removed' : 'not_found' }, null, 2) + '\n');
   } else {
-    process.stdout.write(deleted ? `Removed ${id}.\n` : `No credential ${id}.\n`);
+    process.stdout.write(deleted ? `Removed ${id}.${sent ? ` You picked it to go to 1Password too, so the next sync moves its item there to the archive. To leave the item where it is: gbrain creds 1password send --stop ${id}` : synced ? ' It came from 1Password and stays there. GBrain brings it back only when its item changes.' : ''}\n` : `No credential ${id}.\n`);
   }
   if (!deleted) setCliExitVerdict(1);
 }
@@ -838,13 +852,14 @@ async function runExport(args: string[]): Promise<void> {
 
   const vault = openVault();
   const metas = await vault.list();
-  const chosen = metas.filter((m) => !onlyIds || onlyIds.includes(m.id));
+  const chosen = metas.filter((m) => m.provider !== ONEPASSWORD_PROVIDER && (!onlyIds || onlyIds.includes(m.id)));
+  if (metas.some(m => m.id === ONEPASSWORD_CONNECTION_ID)) process.stderr.write('The 1Password connection stays on this computer. Keys that came from it are in the export. On the other one, connect again: gbrain creds 1password connect --stdin\n');
   if (chosen.length === 0) {
     console.error(onlyIds ? `No matching credentials for --ids ${onlyIds.join(',')}.` : 'Vault is empty; nothing to export.');
     process.exit(1);
   }
 
-  const entries: CredentialEntry[] = [];
+  const entries: CredentialEntry[] = [], sends = await onePasswordSends(vault);
   for (const m of chosen) {
     // Testing-mode custody warning (D3-A): the 7-day expiry travels with the tokens.
     if (m.provider === 'google' && m.client_ref === 'byo' && m.consent_publish_state !== 'production') {
@@ -855,6 +870,7 @@ async function runExport(args: string[]): Promise<void> {
       );
     }
     const full = await vault.get(m.id);
+    if (full && sends[m.id]?.own) delete full.meta.onepassword; // on the other computer it is the owner's own key, which follows no item
     if (full) entries.push(full);
   }
   // Refresh tokens are bound to the client that minted them: every selected byo
@@ -1007,10 +1023,14 @@ async function runImport(args: string[]): Promise<void> {
   // Each grant gets a fresh generation on this vault, committed together with
   // its resolved issuing client (bundle or destination) so multi-client imports
   // never prune a destination issuer validated during preflight.
+  if (vault instanceof FileVaultBackend) await compareNext(vault, payload.credentials.map(e => e.id));
+  const sends = await onePasswordSends(vault);
   for (const e of payload.credentials) {
     delete e.meta.use_allowed_at;
     delete e.meta.github_sources; // the yes was for the other computer's sources
     delete e.meta.use_first_at;
+    // It can be older than the key in 1Password. One that also goes there is compared; any other one keeps its mark, and the sync reads its item again.
+    if (Object.hasOwn(sends, e.id)) delete e.meta.onepassword;
     const matchingClient = resolvedClients.get(e.id);
     if (isGrantVault(vault)) {
       await vault.commitGrant({
@@ -1070,6 +1090,9 @@ const HELP = `gbrain creds — the credential vault (provider-agnostic)
   encrypt  [--json]                       encrypt the saved keys (needs a confirmed recovery key:
                                           gbrain custody), or repair the keys that open them
   decrypt  [--json]                       write them back unencrypted, for an older gbrain
+  1password connect|preview|sync|status|test|restore|disconnect
+                                          bring keys in from one 1Password vault and keep them up to
+                                          date (gbrain creds 1password --help)
 
 Secrets live in ~/.gbrain/credentials.json (0600), encrypted once \`gbrain custody\` is set up. Provider connect flows:
   gbrain google connect`;
@@ -1126,6 +1149,7 @@ export async function executeCreds(args: string[], deps?: CredsRuntimeDeps): Pro
   }
   if (sub === 'set') return runSet(rest, rt);
   if (sub === 'status') return runStatus(rest, rt);
+  if (sub === '1password') return runOnePassword(rest, rt, (error, opts) => handleUnexpectedCredsError(error, { ...opts, rt }));
   if (Object.hasOwn(SUBCOMMAND_FLAGS, sub)) {
     const checked = checkSubcommandFlags(rest, SUBCOMMAND_FLAGS[sub]!);
     if (checked.error !== null) {

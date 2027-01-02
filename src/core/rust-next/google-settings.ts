@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseGoogleSourceConfig } from '../google/source-config.ts';
-import type { GoogleService, GoogleSourceConfig, GoogleSourceState } from '../google/types.ts';
+import type { GoogleService, GoogleSourceConfig, GoogleSourceState, LaterIds } from '../google/types.ts';
 import { opError } from '../ops/contract.ts';
 
 /** `t:` a thread, `c:` a contact, `e:` an event, each with Google's own id. */
@@ -14,7 +14,7 @@ export interface GoogleSettings {
   /** Codes and passwords in mail aren't saved. */
   redact_credentials?: boolean;
   gmail?: { history: string; since: number; read: number };
-  contacts?: { token: string | null; fields: string; groups?: Record<string, string> };
+  contacts?: { token: string | null; fields: string; groups?: Record<string, string>; /** As `contact_ids` in the other engines. */ ids?: LaterIds };
   /** `since`: how far back it was listed. */
   calendar?: { token: string | null; id: string; since: number; horizon?: number };
   /** Those whose pages have to be compared with a complete list again, because too many would have gone. */
@@ -22,13 +22,15 @@ export interface GoogleSettings {
   waiting?: Waiting[];
   /** Each contact of a moved brain has its own page, and not one that somebody wrote about it. Earlier versions could take that. */
   own_pages?: true;
+  /** And each page of an item is one that Google's text made. */
+  made_pages?: true;
   last?: GoogleRun;
 }
 export interface GoogleRun { at: string; saved: number; deleted: number; waiting: number; failing: Array<{ item: string; why: string }>; errors: Record<string, string>; notes: string[] }
 
 /** What a copy of another brain has of how far it had read. */
 export type GoogleSoFar = Partial<Pick<GoogleSourceState, 'gmail_history_id' | 'gmail_backfill_done' | 'gmail_backfill_cutoff_ms' | 'gmail_newest_ms' | 'gmail_pending_thread_ids' | 'calendar_sync_token' | 'calendar_id'
-  | 'calendar_horizon_ms' | 'contacts_sync_token' | 'contacts_person_fields' | 'contact_groups'>> & { gmail_gap_open: boolean; contacts_relisting: boolean; /** As its holds name them. */ failing: string[]; redact: boolean };
+  | 'calendar_horizon_ms' | 'contacts_sync_token' | 'contacts_person_fields' | 'contact_groups' | 'contact_ids'>> & { gmail_gap_open: boolean; contacts_relisting: boolean; /** As its holds name them. */ failing: string[]; redact: boolean };
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 /** By what a page is known that was purged before purges noted its item: its name, or the end of it, which is the hash of the item's id. */
 export function purgedNames(slug: string): string[] {
@@ -52,10 +54,11 @@ export function savedItems<T extends SavedItem = SavedItem>(dir: string, source:
 }
 /** For the way back. `contacts`: the page of each contact, and whether it is still written from Google; one that isn't can be deleted, and is the contact's as long as it is. `written`: the hash of the text that each page had when it was last written from Google, by its name; nobody has changed one that still has it. `marks`: what a purge of each item leaves in the old brain. */
 export function broughtByGoogle(dir: string, source: string): { written: Map<string, string>; marks: Array<{ slug: string; mark: string }>; contacts: Array<{ slug: string; id: string; isWritten: boolean }> } {
-  const items = [...savedItems(dir, source).all.values()];
-  const there = items.filter(i => !i.gone && !i.left);
+  const items = [...savedItems(dir, source).all.values()], mine = items.filter(i => !i.named);
+  const there = mine.filter(i => !i.gone && !i.left);
   return {
-    contacts: items.filter(i => i.slug && (!i.named || i.revision) && i.k.startsWith('c:')).map(i => ({ slug: i.slug, id: i.k.slice(2), isWritten: !i.gone && !i.left })),
+    // Until the first sync of this version somebody's own page can be among them.
+    contacts: !googleSettings(dir, source)?.made_pages ? [] : mine.filter(i => i.slug && i.k.startsWith('c:')).map(i => ({ slug: i.slug, id: i.k.slice(2), isWritten: !i.gone && !i.left })),
     written: new Map(there.filter(i => i.revision).map(i => [i.slug, i.revision])),
     marks: items.map(({ k, slug }) => { const mark = purgedItem(ID_KEY[k[0] as 't'], k.slice(2), slug)[0]!; return { slug: slug || mark, mark }; }),
   };

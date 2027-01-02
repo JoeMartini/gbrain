@@ -1,6 +1,6 @@
 //! What goes on by itself: saves go to Git, the store follows Git, and Git is pushed.
 
-use crate::{Inner, Push, Source, gone, itself, made_from, names};
+use crate::{Inner, Push, Source, files_of, gone, itself, made_from, names};
 use gbrain_git::{Base, By, Bytes, Changed, File, InGit, Pushed, Remote, Save, Times, hash};
 use gbrain_records::beside::{self, AllWaiting, Held};
 use gbrain_records::date_and_time;
@@ -57,6 +57,24 @@ pub(crate) fn moved_id(what: &str, at: &str, to: &str, whose: &[&str]) -> String
     let short = |c: &str| c[..16.min(c.len())].to_string();
     let whose = short(&hash(whose.join("\0").as_bytes()));
     format!("{what}-{}-{}-{whose}", short(to), short(at))
+}
+/// `now` as if the lines that `was` and `new` differ in had never been changed. Nothing if they aren't there once, as they were written. The first fact on
+/// a page comes with its table, and for a new page with all of it, which others can be in by now: then only its row goes.
+fn without_change(now: &[u8], was: &[u8], new: &[u8]) -> Option<Vec<u8>> {
+    let lines = |text| <[u8]>::split_inclusive(text, |c| *c == b'\n').collect::<Vec<_>>();
+    let (now, was, new) = (lines(now), lines(was), lines(new));
+    let first = was.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let last = was[first..].iter().rev().zip(new[first..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let (was, new) = (&was[first..was.len() - last], &new[first..new.len() - last]);
+    if new.is_empty() {
+        return None;
+    }
+    let mut first = new.iter().filter(|l| l.starts_with(b"| 1 |"));
+    let row = first.next().filter(|_| was.is_empty() && first.next().is_none());
+    let new = row.map_or(new, std::slice::from_ref);
+    let mut there = now.windows(new.len()).enumerate().filter(|(_, some)| *some == new).map(|(at, _)| at);
+    let at = there.next().filter(|_| there.next().is_none())?;
+    Some([&now[..at], was, &now[at + new.len()..]].concat().concat())
 }
 /// What it says, line by line, without what only marks it.
 fn lines(text: &[u8]) -> BTreeSet<&[u8]> {
@@ -263,7 +281,7 @@ impl Inner {
         if let Some(head) = head.as_ref().filter(|h| at.as_ref() != Some(h)) {
             if let Some(at) = &at {
                 s.knows(at)?;
-                self.settle(s, Some(at), &s.kept_out())?;
+                self.settle(s, Some(at), &s.kept_out(), &s.repo.saves_since(at, head)?)?;
             }
             self.follow(s, at.as_deref(), head)?;
         }
@@ -287,9 +305,10 @@ impl Inner {
                 return Ok(false);
             }
             for id in self.stays_after_all(s) {
+                self.take_back(s, &id)?;
                 self.hold(s, &id, at.as_deref())?;
             }
-            self.settle(s, at.as_deref(), &folders)?;
+            self.settle(s, at.as_deref(), &folders, &[])?;
             let ready = self.ready(s, at.as_deref());
             // Somebody saved it in between.
             if ready.iter().flat_map(|save| &save.files).any(|f| folders.keeps(f)) {
@@ -315,6 +334,10 @@ impl Inner {
                 self.follow(s, at.as_deref(), to)?;
             }
             let mut waits = self.hides(s, pass.to.as_deref().or(at.as_deref()))?;
+            // The newest first: what it changed of an older one's lines is taken back before that one's are looked for.
+            for h in pass.held.iter().rev().filter(|h| !h.for_now) {
+                self.take_back(s, &h.id)?;
+            }
             for h in pass.held {
                 if h.for_now {
                     waits.insert(h.id, format!("{}: {}", h.path, h.why));
@@ -328,8 +351,9 @@ impl Inner {
     }
 
     /// Before 0.60.897.0, a save that came with a copied brain still waited after Git had it. Committed once more, it would undo what was saved since. So it
-    /// ends here, and its pages are as Git has them. And what goes to no folder of Git by now stays here.
-    fn settle(&self, s: &Source, at: Option<&str>, folders: &crate::folders::Folders) -> Result<()> {
+    /// ends here, and its pages are as Git has them. And what goes to no folder of Git by now stays here. `landed`: those that Git has, although the store
+    /// hasn't read that yet.
+    fn settle(&self, s: &Source, at: Option<&str>, folders: &crate::folders::Folders, landed: &[InGit]) -> Result<()> {
         let source = &s.place.source;
         if let Some(at) = at {
             let copied = self.engine.look(|all| {
@@ -343,7 +367,7 @@ impl Inner {
                 }
             }
         }
-        self.keep_out(source, folders)
+        self.keep_out(s, folders, landed)
     }
 
     /// Saves that stay out of Git, and it has one of their pages with a text that they weren't made from. Nobody reads that one here, so somebody has to
@@ -421,7 +445,13 @@ impl Inner {
         let gone = gone.iter().map(|g| g.path.clone()).collect();
         // Once for each commit, because each time starts a program.
         let now = (at.unwrap_or_default().to_string(), gone);
-        if *s.deleted.lock().unwrap() != now {
+        let was = s.deleted.lock().unwrap().clone();
+        if was.0.is_empty() {
+            // A newer program can read what the one before couldn't.
+            let all = r.unread(source)?.into_iter();
+            paths.extend(all.filter(|u| u.why.contains("its fields")).map(|u| u.path));
+        }
+        if was != now {
             for path in &now.1 {
                 if let Some(slug) = self.pages.slug(path)
                     && r.page_at(source, &slug)?.is_none()
@@ -763,7 +793,7 @@ impl Inner {
         if !facts.is_empty() {
             self.engine.text_went(source, &facts)?;
         }
-        self.keep_out(source, &folders)?;
+        self.keep_out(s, &folders, &h.saves)?;
         let apart = self.stay_where_saved(s, &changed.moved);
         let went: BTreeSet<String> = changed.moved.iter().map(|m| m.0.clone()).collect();
         let from: BTreeMap<String, String> = changed
@@ -955,6 +985,58 @@ impl Inner {
     fn went_to(&self, w: Went, to: &str) -> Option<Went> {
         let to = self.pages.slug(to)?;
         Some(Went { to, ..w })
+    }
+
+    /// A save that waits to be merged can have a half that stays here. What that one changed is taken back too, so that a fact and the one in its place
+    /// aren't both there, or both gone. The half keeps what it says. A page that says something else there by now stays as it is, and what was forgotten
+    /// stays forgotten.
+    fn take_back(&self, s: &Source, id: &str) -> Result<()> {
+        let source = &s.place.source;
+        let half = self.engine.look(|all| {
+            let of = |id: &str| all.values().find(|w| w.saving.save.id == id && w.saving.source == *source).map(|w| w.saving.clone());
+            of(id).zip(of(&format!("{id}:private")))
+        });
+        let Some((it, half)) = half else { return Ok(()) };
+        let mut all = it.save.files.iter().chain(&half.save.files);
+        if all.any(|f| f.path.starts_with(FOLDER) || f.from.is_some()) {
+            return Ok(());
+        }
+        let _locks = self.lock(files_of(source, &half.save));
+        let (mut files, mut private) = (Vec::new(), Vec::new());
+        for f in &half.save.files {
+            let now = self.newest(s, &f.path)?;
+            let (Some(new), Some(text)) = (&f.bytes, now.bytes) else { continue };
+            // A commit can be gone from Git since. Then nobody knows what was there.
+            let was = self.read(s, &f.base, &f.path).ok().flatten();
+            if was.is_none() && f.base != Base::Nothing {
+                continue;
+            }
+            let bytes = if text == new.0 {
+                was
+            } else {
+                let Some(b) = without_change(&text, &was.unwrap_or_default(), &new.0) else { continue };
+                Some(b)
+            };
+            if bytes.as_ref().is_some_and(|b| matches!(self.pages.says_private(b), Ok(Some(true)))) {
+                private.push(f.path.clone());
+            }
+            files.push(File { path: f.path.clone(), bytes: bytes.map(Bytes), base: now.base, from: None });
+        }
+        if files.is_empty() {
+            return Ok(());
+        }
+        let save = Save {
+            id: format!("{id}:back"),
+            who: itself(),
+            with: String::new(),
+            why: "Git has other words where this save changed another page, so it waits to be merged. Until then this page is as it was".into(),
+            at: seconds(),
+            settles: Vec::new(),
+            asked: String::new(),
+            files,
+        };
+        let beside = save.files.iter().map(|f| f.path.clone()).collect();
+        self.keep(Saving { private, beside, ..Saving::new(source, save) })
     }
 
     /// Git's version of its files counts, until somebody has merged the two.

@@ -46,6 +46,8 @@ import { slugifyPath } from './sync.ts';
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, renameSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import { sha256 } from './persistence/digest.ts';
+import { replaceFile } from './replace-file.ts';
 
 import type { BrainEngine } from './engine.ts';
 import type { SyncOpts } from '../commands/sync.ts';
@@ -979,7 +981,7 @@ async function materializePage(deps: GitHubSyncDeps, filePath: string, content: 
     const result = await importPage(deps, tmpPath, activePack, rel, own.content_author);
     const current = existsSync(filePath) ? readFileSync(filePath, 'utf8') : null;
     if (current !== guard.expectedFileBytes) throw drift();
-    renameSync(tmpPath, filePath);
+    replaceFile(filePath, tmpPath, guard.expectedFileBytes === null ? null : sha256(guard.expectedFileBytes));
     return { ...result, created };
   } finally { rmSync(tmpPath, { force: true }); }
 }
@@ -1029,7 +1031,8 @@ async function deleteStalePages(
 ): Promise<void> {
   const { planReconcileDeletes } = await import('../commands/sync.ts');
   const allRows = await deps.engine.executeRaw<{ slug: string; source_path: string | null }>(
-    `SELECT slug, source_path FROM pages WHERE source_id = $1 AND deleted_at IS NULL`,
+    // Every page this source ever wrote says its kind and repository. A note somebody named 2026.md doesn't.
+    `SELECT slug, source_path FROM pages WHERE source_id = $1 AND deleted_at IS NULL AND frontmatter->'repo' IS NOT NULL AND frontmatter->'kind' IS NOT NULL`,
     [deps.sourceId],
   );
   // Data-loss guard: a repo that errored mid-sweep contributes no keepPaths,
@@ -1046,7 +1049,7 @@ async function deleteStalePages(
   const plan = planReconcileDeletes(
     rows,
     keepPaths,
-    (p) => p.startsWith('gh/') && p.endsWith('.md'),
+    (p) => MADE_PAGE.test(p),
   );
   if (plan.staleSlugs.length === 0) return;
   const { massReconcileAllowed } = await import('../commands/sync.ts');
@@ -1070,6 +1073,9 @@ async function deleteStalePages(
   }
   summary.deleted += plan.staleSlugs.length;
 }
+
+/** The names this source gives its pages. Anything else in a repository's folder is somebody's own. */
+const MADE_PAGE = /^gh\/[^/]+\/[^/]+\/(?:\d+|index)\.md$/;
 
 /**
  * Main entry for the github source kind. Called from performSyncInner when

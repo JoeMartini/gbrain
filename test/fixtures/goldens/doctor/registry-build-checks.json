@@ -227,6 +227,10 @@
       },
       {
         "category": "ops",
+        "name": "onepassword_sync"
+      },
+      {
+        "category": "ops",
         "name": "mount_path_boundary"
       },
       {
@@ -308,6 +312,10 @@
       {
         "category": "ops",
         "name": "rust_backup"
+      },
+      {
+        "category": "brain",
+        "name": "late_text_kept"
       },
       {
         "category": "ops",
@@ -1300,6 +1308,10 @@
       {
         "category": "brain",
         "name": "rename_identity_downgrades"
+      },
+      {
+        "category": "brain",
+        "name": "timeline_cut_by_file"
       },
       {
         "category": "brain",
